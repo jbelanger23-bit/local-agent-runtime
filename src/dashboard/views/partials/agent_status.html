@@ -1,0 +1,34 @@
+<div class="card">
+  <div class="card-title">Status</div>
+  <div class="stats-row" style="margin-bottom:0.75rem">
+    <div class="stat">
+      <span class="stat-label">State</span>
+      <span class="badge badge-{{ agent.state }}">{{ agent.state }}</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">Msgs In</span>
+      <span class="stat-value">{{ agent.msgs_in }}</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">Msgs Out</span>
+      <span class="stat-value">{{ agent.msgs_out }}</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">Tools</span>
+      <span class="stat-value">{{ agent.tool_calls }}</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">Errors</span>
+      <span class="stat-value" style="color:{{ 'var(--red)' if agent.errors > 0 else 'inherit' }}">{{ agent.errors }}</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">Uptime</span>
+      <span class="stat-value">{{ "%.0f"|format(agent.uptime_s) }}s</span>
+    </div>
+  </div>
+  {% if agent.error %}
+  <div style="background:#2a1a1a;border:1px solid var(--red);border-radius:4px;padding:0.5rem;color:var(--red);font-size:11px;margin-top:0.5rem">
+    {{ agent.error }}
+  </div>
+  {% endif %}
+</div>

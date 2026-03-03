@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+
+<h1>Settings</h1>
+<p style="color:var(--text2);font-size:12px;margin-bottom:1.25rem">
+  Runtime configuration (read-only). Edit <code>.env</code> to change settings, then restart.
+  Tool toggles are applied live via Agent Detail pages.
+</p>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-title">Anthropic</div>
+    <table>
+      <tr><td style="color:var(--text2)">Model</td><td>{{ settings.model }}</td></tr>
+      <tr><td style="color:var(--text2)">Max Turns</td><td>{{ settings.agent_max_turns }}</td></tr>
+      <tr><td style="color:var(--text2)">Max Tokens</td><td>{{ settings.agent_max_tokens }}</td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Dashboard</div>
+    <table>
+      <tr><td style="color:var(--text2)">Host</td><td>{{ settings.dashboard_host }}</td></tr>
+      <tr><td style="color:var(--text2)">Port</td><td>{{ settings.dashboard_port }}</td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Telegram</div>
+    <table>
+      <tr><td style="color:var(--text2)">Enabled</td>
+          <td><span class="badge {{ 'badge-running' if settings.telegram_enabled else 'badge-stopped' }}">{{ 'yes' if settings.telegram_enabled else 'no' }}</span></td>
+      </tr>
+      <tr><td style="color:var(--text2)">Rate Limit</td><td>{{ settings.telegram_rate_limit }} msg/s</td></tr>
+      <tr><td style="color:var(--text2)">Allowed IDs</td>
+          <td>{% if settings.allowed_ids %}{{ settings.allowed_ids|join(', ') }}{% else %}<span style="color:var(--red)">none (telegram disabled)</span>{% endif %}</td>
+      </tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Security Notes</div>
+    <ul style="color:var(--text2);line-height:2;padding-left:1rem;font-size:12px">
+      <li>Dashboard binds to <code>127.0.0.1</code> by default</li>
+      <li>Telegram allowlist required to enable bot</li>
+      <li>shell + http_get disabled by default</li>
+      <li>Secrets redacted from all logs/events</li>
+      <li>Set <code>DASHBOARD_AUTH_USER</code>/<code>PASS</code> for basic auth</li>
+    </ul>
+  </div>
+</div>
+
+{% endblock %}

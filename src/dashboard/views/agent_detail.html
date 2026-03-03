@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}{{ agent.name }}{% endblock %}
+{% block content %}
+
+<div id="agent-detail" data-agent-id="{{ agent.id }}">
+
+  <!-- Breadcrumb -->
+  <div style="margin-bottom:0.75rem;color:var(--text2);font-size:12px">
+    <a href="/">Overview</a> / {{ agent.name }}
+  </div>
+
+  <div style="display:flex;align-items:center;gap:1rem;margin-bottom:1.25rem">
+    <h1 style="margin:0">{{ agent.name }}</h1>
+    <span class="badge badge-{{ agent.state }}">{{ agent.state }}</span>
+    <span style="color:var(--text2);font-size:12px">{{ agent.role }}</span>
+  </div>
+
+  <!-- Controls -->
+  <div class="btn-group" style="margin-bottom:1.25rem">
+    <button class="btn btn-green" onclick="agentAction('start')">▶ Start</button>
+    <button class="btn btn-red" onclick="agentAction('stop')">■ Stop</button>
+    <button class="btn btn-yellow" onclick="agentAction('restart')">↺ Restart</button>
+    <button class="btn" onclick="clearMemory()">🗑 Clear Memory</button>
+  </div>
+
+  <!-- Status panel -->
+  <div id="agent-status-panel" style="margin-bottom:1rem">
+    {% include "partials/agent_status.html" %}
+  </div>
+
+  <div class="grid-2" style="margin-bottom:1rem">
+
+    <!-- Tool toggles -->
+    <div class="card">
+      <div class="card-title">Tool Permissions</div>
+      <table>
+        <thead>
+          <tr><th>Tool</th><th>Enabled</th></tr>
+        </thead>
+        <tbody>
+          {% for tool in all_tools %}
+          <tr>
+            <td>{{ tool }}</td>
+            <td>
+              <label class="toggle">
+                <input type="checkbox"
+                  {% if tool in agent.tools_enabled %}checked{% endif %}
+                  onchange="toggleTool('{{ agent.id }}', '{{ tool }}', this.checked)">
+                <span class="slider"></span>
+              </label>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Recent messages -->
+    <div class="card">
+      <div class="card-title">Recent Messages (redacted)</div>
+      <div class="log-block">
+        {% if agent.recent_messages %}
+          {% for msg in agent.recent_messages|reverse %}
+          <div class="log-entry" style="margin-bottom:4px">
+            <span class="log-ts" style="width:70px">{{ msg.role }}</span>
+            <span class="log-info" style="color:{{ 'var(--accent)' if msg.role == 'user' else 'var(--text)' }}">{{ msg.content|truncate(120) }}</span>
+          </div>
+          {% endfor %}
+        {% else %}
+          <span style="color:var(--text2)">No messages yet.</span>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Recent tool calls -->
+  <div class="card" style="margin-bottom:1rem">
+    <div class="card-title">Recent Tool Calls</div>
+    {% if agent.recent_tool_calls %}
+    <table>
+      <thead>
+        <tr><th>Time</th><th>Tool</th><th>Args</th><th>Allowed</th><th>Duration</th><th>Result</th></tr>
+      </thead>
+      <tbody>
+        {% for tc in agent.recent_tool_calls|reverse %}
+        <tr>
+          <td style="color:var(--text2)">{{ tc.ts|int }}</td>
+          <td>{{ tc.tool }}</td>
+          <td style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text2)">{{ tc.args_summary }}</td>
+          <td><span class="badge {{ 'badge-running' if tc.allowed else 'badge-error' }}">{{ 'yes' if tc.allowed else 'blocked' }}</span></td>
+          <td style="color:var(--text2)">{{ tc.duration_s }}s</td>
+          <td style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text2)">{{ tc.result_snippet }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p style="color:var(--text2);padding:0.5rem">No tool calls yet.</p>
+    {% endif %}
+  </div>
+
+  <!-- Live log tail -->
+  <div class="card">
+    <div class="card-title">Log Tail (live)</div>
+    <div class="log-block" id="log-tail">
+      {% if agent.log_tail %}
+        {% for entry in agent.log_tail|reverse %}
+        <div class="log-entry">
+          <span class="log-ts">{{ entry.ts|int }}</span>
+          <span class="log-{{ entry.level }}">{{ entry.msg }}</span>
+        </div>
+        {% endfor %}
+      {% else %}
+        <span style="color:var(--text2)">No log entries.</span>
+      {% endif %}
+    </div>
+  </div>
+
+</div>
+
+<script>
+  const AGENT_ID = '{{ agent.id }}';
+
+  function agentAction(action) {
+    const msgs = {start:'Start agent?', stop:'Stop agent?', restart:'Restart agent?'};
+    if (!confirm(msgs[action] || action + '?')) return;
+    fetch(`/api/agents/${AGENT_ID}/${action}`, {method:'POST'})
+      .then(r => r.json())
+      .then(d => { if (!d.ok) alert('Error: ' + JSON.stringify(d)); })
+      .catch(e => alert('Failed: ' + e));
+  }
+
+  function clearMemory() {
+    if (!confirm('Clear all memory for this agent?')) return;
+    fetch(`/api/agents/${AGENT_ID}/memory/clear`, {method:'POST'})
+      .then(r => r.json())
+      .then(d => alert(`Cleared ${d.cleared} memory files.`))
+      .catch(e => alert('Failed: ' + e));
+  }
+</script>
+{% endblock %}
