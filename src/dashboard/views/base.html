@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Agent Runtime{% endblock %} — Dashboard</title>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <style>
+    :root {
+      --bg: #0f0f13;
+      --bg2: #17171f;
+      --bg3: #1e1e2a;
+      --border: #2a2a3a;
+      --text: #e0e0f0;
+      --text2: #8888aa;
+      --accent: #6c8ef5;
+      --green: #4caf7d;
+      --red: #e05555;
+      --yellow: #e0a535;
+      --purple: #b06cf5;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Cascadia Code', 'JetBrains Mono', monospace; background: var(--bg); color: var(--text); font-size: 13px; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* Nav */
+    nav { background: var(--bg2); border-bottom: 1px solid var(--border); padding: 0 1.5rem; display: flex; align-items: center; gap: 1.5rem; height: 48px; }
+    nav .brand { font-size: 15px; font-weight: 700; color: var(--accent); }
+    nav a { color: var(--text2); font-size: 12px; padding: 4px 8px; border-radius: 4px; }
+    nav a:hover, nav a.active { color: var(--text); background: var(--bg3); text-decoration: none; }
+    nav .spacer { flex: 1; }
+    nav .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); display: inline-block; margin-right: 4px; animation: pulse 2s infinite; }
+    @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.3; } }
+
+    /* Layout */
+    .container { max-width: 1400px; margin: 0 auto; padding: 1.5rem; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem; }
+
+    /* Cards */
+    .card { background: var(--bg2); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; }
+    .card-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text2); margin-bottom: 0.75rem; display: flex; align-items: center; gap: 0.5rem; }
+
+    /* Tables */
+    table { width: 100%; border-collapse: collapse; }
+    th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text2); padding: 6px 8px; border-bottom: 1px solid var(--border); }
+    td { padding: 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: var(--bg3); }
+
+    /* Status badges */
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 20px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+    .badge-running  { background: #1a3a2a; color: var(--green); border: 1px solid #2a5a3a; }
+    .badge-stopped  { background: #1a1a2a; color: var(--text2); border: 1px solid var(--border); }
+    .badge-starting { background: #1a2a3a; color: var(--accent); border: 1px solid #2a4a6a; }
+    .badge-stopping { background: #2a1a1a; color: var(--yellow); border: 1px solid #5a3a1a; }
+    .badge-error    { background: #2a1a1a; color: var(--red); border: 1px solid #5a2a2a; }
+
+    /* Buttons */
+    .btn { display: inline-flex; align-items: center; gap: 4px; padding: 5px 12px; border-radius: 5px; border: 1px solid var(--border); background: var(--bg3); color: var(--text); cursor: pointer; font-size: 12px; font-family: inherit; transition: all 0.15s; }
+    .btn:hover { border-color: var(--accent); color: var(--accent); }
+    .btn-green { border-color: var(--green); color: var(--green); }
+    .btn-green:hover { background: #1a3a2a; }
+    .btn-red { border-color: var(--red); color: var(--red); }
+    .btn-red:hover { background: #2a1a1a; }
+    .btn-yellow { border-color: var(--yellow); color: var(--yellow); }
+    .btn-sm { padding: 3px 8px; font-size: 11px; }
+    .btn-group { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+
+    /* Log / code blocks */
+    .log-block { background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 0.75rem; max-height: 300px; overflow-y: auto; font-size: 11px; line-height: 1.6; }
+    .log-entry { display: flex; gap: 0.5rem; }
+    .log-ts { color: var(--text2); flex-shrink: 0; }
+    .log-info  { color: var(--text); }
+    .log-error { color: var(--red); }
+    .log-warn  { color: var(--yellow); }
+
+    /* Event stream */
+    .event-stream { background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 0.5rem 0.75rem; max-height: 250px; overflow-y: auto; font-size: 11px; }
+    .event-row { display: flex; gap: 0.75rem; padding: 3px 0; border-bottom: 1px solid #1a1a24; }
+    .event-row:last-child { border-bottom: none; }
+    .event-type { color: var(--accent); flex-shrink: 0; width: 100px; }
+    .event-agent { color: var(--purple); flex-shrink: 0; width: 80px; }
+    .event-ts { color: var(--text2); flex-shrink: 0; }
+    .event-data { color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* Stats row */
+    .stats-row { display: flex; gap: 1.5rem; flex-wrap: wrap; }
+    .stat { display: flex; flex-direction: column; gap: 2px; }
+    .stat-label { font-size: 10px; color: var(--text2); text-transform: uppercase; letter-spacing: 0.06em; }
+    .stat-value { font-size: 18px; font-weight: 700; color: var(--text); }
+
+    /* Toggle switch */
+    .toggle { position: relative; display: inline-block; width: 36px; height: 20px; }
+    .toggle input { opacity: 0; width: 0; height: 0; }
+    .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background: var(--border); border-radius: 20px; transition: 0.3s; }
+    .slider:before { position: absolute; content: ""; height: 14px; width: 14px; left: 3px; bottom: 3px; background: var(--text2); border-radius: 50%; transition: 0.3s; }
+    input:checked + .slider { background: var(--green); }
+    input:checked + .slider:before { transform: translateX(16px); background: white; }
+
+    /* Section header */
+    h1 { font-size: 18px; font-weight: 700; margin-bottom: 1.25rem; color: var(--text); }
+    h2 { font-size: 14px; font-weight: 600; margin-bottom: 0.75rem; color: var(--text); }
+
+    /* Indicator */
+    .conn-status { font-size: 11px; color: var(--text2); }
+    .conn-ok { color: var(--green); }
+    .conn-err { color: var(--red); }
+
+    /* Htmx loading indicator */
+    .htmx-indicator { display: none; }
+    .htmx-request .htmx-indicator { display: inline; }
+    .htmx-request.htmx-indicator { display: inline; }
+  </style>
+</head>
+<body>
+  <nav>
+    <span class="brand">⚡ AgentRT</span>
+    <a href="/" {% if active_page == 'overview' %}class="active"{% endif %}>Overview</a>
+    <a href="/settings" {% if active_page == 'settings' %}class="active"{% endif %}>Settings</a>
+    <span class="spacer"></span>
+    <span class="live-dot"></span>
+    <span class="conn-status" id="conn-status">Connecting...</span>
+  </nav>
+  <div class="container">
+    {% block content %}{% endblock %}
+  </div>
+
+  <script>
+    // ── SSE live update ──────────────────────────────────────────────────────
+    let evtSource = null;
+    let reconnectTimer = null;
+
+    function connectSSE() {
+      if (evtSource) evtSource.close();
+      evtSource = new EventSource('/events/stream');
+
+      evtSource.onopen = () => {
+        document.getElementById('conn-status').textContent = 'Live';
+        document.getElementById('conn-status').className = 'conn-status conn-ok';
+        if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+      };
+
+      evtSource.onmessage = (e) => {
+        try {
+          const ev = JSON.parse(e.data);
+          handleEvent(ev);
+        } catch {}
+      };
+
+      evtSource.onerror = () => {
+        document.getElementById('conn-status').textContent = 'Disconnected';
+        document.getElementById('conn-status').className = 'conn-status conn-err';
+        evtSource.close();
+        if (!reconnectTimer) reconnectTimer = setTimeout(connectSSE, 3000);
+      };
+    }
+
+    function handleEvent(ev) {
+      // Append to event stream if visible
+      const stream = document.getElementById('event-stream');
+      if (stream) {
+        const ts = new Date(ev.ts * 1000).toLocaleTimeString();
+        const row = document.createElement('div');
+        row.className = 'event-row';
+        const data = {...ev};
+        delete data.type; delete data.agent_id; delete data.ts;
+        row.innerHTML =
+          `<span class="event-ts">${ts}</span>` +
+          `<span class="event-type">${ev.type||''}</span>` +
+          `<span class="event-agent">${ev.agent_id||''}</span>` +
+          `<span class="event-data">${JSON.stringify(data).slice(0,120)}</span>`;
+        stream.prepend(row);
+        // keep max 100 rows
+        while (stream.children.length > 100) stream.removeChild(stream.lastChild);
+      }
+
+      // Refresh agent table on state change
+      if (ev.type === 'agent_state') {
+        htmx.ajax('GET', '/partials/agents', {target:'#agents-table-container', swap:'innerHTML'});
+      }
+
+      // Refresh agent detail if on that page
+      const agentDetail = document.getElementById('agent-detail');
+      if (agentDetail && ev.agent_id) {
+        const aid = agentDetail.dataset.agentId;
+        if (ev.agent_id === aid && (ev.type === 'agent_state' || ev.type === 'agent_log')) {
+          htmx.ajax('GET', `/partials/agent/${aid}`, {target:'#agent-status-panel', swap:'innerHTML'});
+        }
+        if (ev.agent_id === aid && ev.type === 'agent_log') {
+          const logBlock = document.getElementById('log-tail');
+          if (logBlock) {
+            const ts = new Date(ev.ts * 1000).toLocaleTimeString();
+            const level = ev.level || 'info';
+            const div = document.createElement('div');
+            div.className = 'log-entry';
+            div.innerHTML = `<span class="log-ts">${ts}</span><span class="log-${level}">${ev.message||''}</span>`;
+            logBlock.prepend(div);
+            while (logBlock.children.length > 200) logBlock.removeChild(logBlock.lastChild);
+          }
+        }
+      }
+    }
+
+    connectSSE();
+
+    // ── Confirm destructive actions ──────────────────────────────────────────
+    function confirmAction(msg, url, method) {
+      if (!confirm(msg)) return;
+      fetch(url, {method: method || 'POST'}).then(r => r.json()).then(d => {
+        if (!d.ok) alert('Error: ' + JSON.stringify(d));
+      }).catch(e => alert('Request failed: ' + e));
+    }
+
+    // ── Tool toggle ──────────────────────────────────────────────────────────
+    function toggleTool(agentId, toolName, enabled) {
+      fetch(`/api/agents/${agentId}/tools/${toolName}`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({enabled: enabled}),
+      }).then(r => r.json()).then(d => {
+        if (!d.ok) alert('Toggle failed');
+      });
+    }
+  </script>
+</body>
+</html>

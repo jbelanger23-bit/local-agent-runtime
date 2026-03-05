@@ -1,0 +1,10 @@
+<div class="event-stream" id="event-stream">
+  {% for ev in events|reverse %}
+  <div class="event-row">
+    <span class="event-ts">{{ (ev.ts * 1000)|int|string }}</span>
+    <span class="event-type">{{ ev.type }}</span>
+    <span class="event-agent">{{ ev.agent_id or '' }}</span>
+    <span class="event-data">{{ ev|tojson|truncate(100) }}</span>
+  </div>
+  {% endfor %}
+</div>

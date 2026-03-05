@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Overview{% endblock %}
+{% block content %}
+
+<h1>System Overview</h1>
+
+<!-- System Stats -->
+<div class="card" style="margin-bottom:1rem;">
+  <div class="card-title">System</div>
+  <div class="stats-row">
+    <div class="stat">
+      <span class="stat-label">Uptime</span>
+      <span class="stat-value">{{ "%.0f"|format(system.uptime_s) }}s</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">CPU</span>
+      <span class="stat-value">{{ "%.1f"|format(system.cpu_pct) if system.cpu_pct is not none else "N/A" }}%</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">RAM</span>
+      <span class="stat-value">{{ "%.1f"|format(system.ram_pct) if system.ram_pct is not none else "N/A" }}%</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">Agents</span>
+      <span class="stat-value">{{ agents|length }}</span>
+    </div>
+  </div>
+</div>
+
+<!-- Global controls -->
+<div class="btn-group" style="margin-bottom:1rem;">
+  <button class="btn btn-green"
+    onclick="confirmAction('Start all agents?','/api/agents/all/start','POST').then(()=>location.reload())">
+    ▶ Start All
+  </button>
+  <button class="btn btn-red"
+    onclick="confirmAction('Stop all agents?','/api/agents/all/stop','POST').then(()=>location.reload())">
+    ■ Stop All
+  </button>
+  <button class="btn btn-yellow"
+    onclick="confirmAction('Restart all agents?','/api/agents/all/restart','POST').then(()=>location.reload())">
+    ↺ Restart All
+  </button>
+</div>
+
+<div class="grid-2">
+  <!-- Agent table -->
+  <div>
+    <div id="agents-table-container"
+         hx-get="/partials/agents"
+         hx-trigger="every 10s"
+         hx-swap="innerHTML">
+      {% include "partials/agents_table.html" %}
+    </div>
+  </div>
+
+  <!-- Event stream -->
+  <div>
+    <div class="card">
+      <div class="card-title">Live Event Stream</div>
+      <div class="event-stream" id="event-stream">
+        {% for ev in events|reverse %}
+        <div class="event-row">
+          <span class="event-ts">{{ (ev.ts * 1000)|int|string }}</span>
+          <span class="event-type">{{ ev.type }}</span>
+          <span class="event-agent">{{ ev.agent_id or '' }}</span>
+          <span class="event-data">{{ ev|tojson|truncate(100) }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // override confirmAction to return a promise
+  function confirmAction(msg, url, method) {
+    if (!confirm(msg)) return Promise.resolve();
+    return fetch(url, {method: method || 'POST'})
+      .then(r => r.json())
+      .then(d => { if (!d.ok) alert('Error: ' + JSON.stringify(d)); })
+      .catch(e => alert('Request failed: ' + e));
+  }
+</script>
+{% endblock %}

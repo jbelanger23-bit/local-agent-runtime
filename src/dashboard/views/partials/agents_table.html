@@ -1,0 +1,55 @@
+<div class="card">
+  <div class="card-title">Agents</div>
+  {% if agents %}
+  <table>
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Status</th>
+        <th>Task</th>
+        <th>Msgs In/Out</th>
+        <th>Errors</th>
+        <th>Tools</th>
+        <th>Last Active</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for a in agents %}
+      <tr>
+        <td><a href="/agents/{{ a.id }}">{{ a.name }}</a><br><small style="color:var(--text2)">{{ a.role }}</small></td>
+        <td><span class="badge badge-{{ a.state }}">{{ a.state }}</span></td>
+        <td style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text2)">{{ a.current_task or '—' }}</td>
+        <td>{{ a.msgs_in }} / {{ a.msgs_out }}</td>
+        <td style="color:{{ 'var(--red)' if a.errors > 0 else 'var(--text2)' }}">{{ a.errors }}</td>
+        <td style="color:var(--text2)">{{ a.tool_calls }}</td>
+        <td style="color:var(--text2)">
+          {% if a.last_activity %}
+            {{ "%.0f"|format(a.last_activity) }}
+          {% else %}—{% endif %}
+        </td>
+        <td>
+          <div class="btn-group">
+            {% if a.state != 'running' %}
+            <button class="btn btn-green btn-sm"
+              hx-post="/api/agents/{{ a.id }}/start"
+              hx-target="#agents-table-container"
+              hx-swap="innerHTML"
+              hx-get="/partials/agents"
+              onclick="fetch('/api/agents/{{ a.id }}/start',{method:'POST'})">▶</button>
+            {% else %}
+            <button class="btn btn-red btn-sm"
+              onclick="fetch('/api/agents/{{ a.id }}/stop',{method:'POST'})">■</button>
+            {% endif %}
+            <button class="btn btn-yellow btn-sm"
+              onclick="fetch('/api/agents/{{ a.id }}/restart',{method:'POST'})">↺</button>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p style="color:var(--text2);padding:1rem">No agents registered.</p>
+  {% endif %}
+</div>
