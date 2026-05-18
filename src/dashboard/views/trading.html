@@ -1,0 +1,395 @@
+{% extends "base.html" %}
+{% block title %}Trading Desk{% endblock %}
+{% block content %}
+
+<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1.25rem;">
+  <h1 style="margin:0;">Trading Desk</h1>
+  <div style="display:flex;align-items:center;gap:1rem;">
+    <span style="font-size:11px;color:var(--text2);" id="market-clock"></span>
+    <span class="badge" id="session-badge" style="background:#1a2a3a;color:var(--accent);border:1px solid #2a4a6a;">— SESSION —</span>
+  </div>
+</div>
+
+<!-- ── Macro Context Bar ─────────────────────────────────────────────── -->
+<div class="card" style="margin-bottom:1rem;">
+  <div class="card-title">Macro Context</div>
+  <div style="display:flex;gap:2rem;flex-wrap:wrap;align-items:center;">
+    <div class="stat">
+      <span class="stat-label">VIX</span>
+      <span class="stat-value" style="color:var(--yellow);">19.06</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">DXY</span>
+      <span class="stat-value" style="color:var(--red);">99.14 ↓</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">CL Jul26</span>
+      <span class="stat-value" style="color:var(--green);">~101.00</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">MNQ</span>
+      <span class="stat-value">29,177</span>
+    </div>
+    <div style="flex:1;min-width:200px;">
+      <div style="background:#1a2a1a;border:1px solid #2a5a2a;border-radius:6px;padding:0.5rem 0.75rem;">
+        <span style="color:var(--green);font-size:11px;font-weight:700;">⚠ IRAN PREMIUM ACTIVE</span>
+        <span style="color:var(--text2);font-size:11px;display:block;margin-top:2px;">Geopolitical risk bid on crude — bias LONG oil, fade DXY weakness</span>
+      </div>
+    </div>
+    <div style="min-width:160px;">
+      <div style="background:#1a1a2a;border:1px solid var(--border);border-radius:6px;padding:0.5rem 0.75rem;">
+        <span style="color:var(--text2);font-size:11px;">Bias Summary</span>
+        <span style="color:var(--green);font-size:11px;font-weight:700;display:block;">OIL: LONG &nbsp;|&nbsp; NQ: LONG PULLBACKS</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Catalyst Timeline ─────────────────────────────────────────────── -->
+<div class="card" style="margin-bottom:1rem;">
+  <div class="card-title">Today's Catalysts — Mon May 18</div>
+  <div style="display:grid;gap:0.4rem;">
+
+    <div class="catalyst-row catalyst-high" id="cat-0830">
+      <span class="cat-time">08:30 ET</span>
+      <span class="cat-impact cat-impact-high">HIGH</span>
+      <span class="cat-name">Fed Venable Speech</span>
+      <span class="cat-note">Watch for hawkish tone → NQ sell, CL sell; dovish → NQ bid</span>
+      <span class="cat-status" id="cat-0830-status"></span>
+    </div>
+
+    <div class="catalyst-row catalyst-high" id="cat-0830b">
+      <span class="cat-time">08:30 ET</span>
+      <span class="cat-impact cat-impact-high">HIGH</span>
+      <span class="cat-name">NY Fed Services Activity Index</span>
+      <span class="cat-note">Prior: -14 &nbsp;|&nbsp; Beat → risk-on; Miss → risk-off</span>
+      <span class="cat-status"></span>
+    </div>
+
+    <div class="catalyst-row catalyst-med">
+      <span class="cat-time">10:00 ET</span>
+      <span class="cat-impact cat-impact-med">MED</span>
+      <span class="cat-name">NAHB Housing Market Index</span>
+      <span class="cat-note">Forecast: 35 &nbsp;|&nbsp; Prior: 34 &nbsp;|&nbsp; Housing pulse — minor NQ catalyst</span>
+      <span class="cat-status"></span>
+    </div>
+
+    <div class="catalyst-row catalyst-low">
+      <span class="cat-time">11:30 ET</span>
+      <span class="cat-impact cat-impact-low">LOW</span>
+      <span class="cat-name">3-Mo + 6-Mo Bill Auctions</span>
+      <span class="cat-note">Prior: 3.610% / 3.615% &nbsp;|&nbsp; Watch for yield spike → DXY bid</span>
+      <span class="cat-status"></span>
+    </div>
+
+    <div class="catalyst-row catalyst-low">
+      <span class="cat-time">16:00 ET</span>
+      <span class="cat-impact cat-impact-low">LOW</span>
+      <span class="cat-name">TIC Flows + Foreign Bond Investment</span>
+      <span class="cat-note">Prior Net Long-term: 58.6B &nbsp;|&nbsp; Capital flow health — after-hours context</span>
+      <span class="cat-status"></span>
+    </div>
+
+  </div>
+</div>
+
+<!-- ── Play Grid ─────────────────────────────────────────────────────── -->
+<div class="grid-2" style="margin-bottom:1rem;">
+
+  <!-- PLAY 1: CL Long -->
+  <div class="card play-card play-long">
+    <div class="card-title">
+      <span style="color:var(--green);">▲ PLAY 1 — CL/MCL LONG</span>
+      <span style="margin-left:auto;font-size:10px;color:var(--text2);">IRAN PREMIUM CATALYST</span>
+    </div>
+
+    <div class="level-grid">
+      <div class="level-row level-resist">
+        <span class="level-label">T3 / SCALE OUT 3</span>
+        <span class="level-price">104.60</span>
+        <span class="level-note">London premium / PDH + PWH confluence (12% cluster)</span>
+      </div>
+      <div class="level-row level-resist">
+        <span class="level-label">T2 / SCALE OUT 2</span>
+        <span class="level-price">103.20</span>
+        <span class="level-note">8% volume cluster — half off here</span>
+      </div>
+      <div class="level-row level-resist">
+        <span class="level-label">T1 / FIRST SCALE</span>
+        <span class="level-price">102.50</span>
+        <span class="level-note">11% cluster reaction zone — 1/3 off</span>
+      </div>
+      <div class="level-row level-entry" style="border:1px solid var(--green);border-radius:4px;margin:4px 0;">
+        <span class="level-label" style="color:var(--green);font-weight:700;">▶ ENTRY ZONE</span>
+        <span class="level-price" style="color:var(--green);">100.60 – 101.10</span>
+        <span class="level-note">Equilibrium / PDH bounce — current price in zone NOW</span>
+      </div>
+      <div class="level-row level-stop">
+        <span class="level-label">STOP</span>
+        <span class="level-price" style="color:var(--red);">99.72</span>
+        <span class="level-note">Below 11% support / weekly demand — invalidation</span>
+      </div>
+    </div>
+
+    <div class="exec-script">
+      <div class="exec-title">EXECUTION SCRIPT</div>
+      <div class="exec-line"><span class="exec-step">1</span> Wait for price to re-test 100.60–101.10 with momentum slowdown (lower wick, doji, bull engulf on 1m/5m)</div>
+      <div class="exec-line"><span class="exec-step">2</span> Confirm: RSI / MOM bottom tick on 5m, no new LL on volume</div>
+      <div class="exec-line"><span class="exec-step">3</span> Enter LONG — scale in 50% at 100.70–100.90, add 50% on break above 101.10</div>
+      <div class="exec-line"><span class="exec-step">4</span> T1: 102.50 → take 1/3. T2: 103.20 → take 1/2 remaining. T3: 104.60 → runners</div>
+      <div class="exec-line"><span class="exec-step">5</span> Move stop to 100.40 (B/E-ish) after price clears 101.50</div>
+      <div class="exec-line"><span class="exec-step">⚡</span> Iran headline drops → add to winners, DO NOT chase new entries above 102.00</div>
+    </div>
+
+    <div style="margin-top:0.75rem;display:flex;gap:1rem;">
+      <div class="rr-box">
+        <span class="rr-label">Risk</span>
+        <span class="rr-val" style="color:var(--red);">~$40–70 / MCL</span>
+      </div>
+      <div class="rr-box">
+        <span class="rr-label">R:R to T2</span>
+        <span class="rr-val" style="color:var(--green);">~3.5R</span>
+      </div>
+      <div class="rr-box">
+        <span class="rr-label">R:R to T3</span>
+        <span class="rr-val" style="color:var(--green);">~5.5R</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- PLAY 2: MNQ -->
+  <div class="card play-card play-long">
+    <div class="card-title">
+      <span style="color:var(--accent);">▲ PLAY 2 — MNQ LONG (NY OPEN DEMAND)</span>
+      <span style="margin-left:auto;font-size:10px;color:var(--text2);">BULL SIGNAL ACTIVE</span>
+    </div>
+
+    <div class="level-grid">
+      <div class="level-row level-resist">
+        <span class="level-label">T3 / LONDON HH</span>
+        <span class="level-price">29,280</span>
+        <span class="level-note">London session high — full exit / flip zone</span>
+      </div>
+      <div class="level-row level-resist">
+        <span class="level-label">T2 / EQUILIBRIUM</span>
+        <span class="level-price">29,215 – 29,230</span>
+        <span class="level-note">Mid-range / supply flip — scale 1/2 here</span>
+      </div>
+      <div class="level-row level-resist">
+        <span class="level-label">T1</span>
+        <span class="level-price">29,195</span>
+        <span class="level-note">First supply shelf — 1/3 off on first touch</span>
+      </div>
+      <div class="level-row level-entry" style="border:1px solid var(--accent);border-radius:4px;margin:4px 0;">
+        <span class="level-label" style="color:var(--accent);font-weight:700;">▶ ENTRY ZONE</span>
+        <span class="level-price" style="color:var(--accent);">29,130 – 29,175</span>
+        <span class="level-note">Demand zone / current price — bull signal on MOM</span>
+      </div>
+      <div class="level-row level-stop">
+        <span class="level-label">STOP</span>
+        <span class="level-price" style="color:var(--red);">29,080</span>
+        <span class="level-note">Below demand / structure break — full stop</span>
+      </div>
+    </div>
+
+    <div class="exec-script">
+      <div class="exec-title">EXECUTION SCRIPT</div>
+      <div class="exec-line"><span class="exec-step">1</span> Pre-market: watch 08:30 ET catalyst reaction — if NQ gaps up hard, SKIP this play</div>
+      <div class="exec-line"><span class="exec-step">2</span> If price dips to 29,130–29,175 post-08:30, wait for 1m/5m close ABOVE 29,175</div>
+      <div class="exec-line"><span class="exec-step">3</span> Enter LONG 50% at 29,175, add 50% on break + hold above 29,200</div>
+      <div class="exec-line"><span class="exec-step">4</span> T1: 29,195 (1/3 off). T2: 29,215–29,230 (1/2 remaining). T3: 29,280 runners</div>
+      <div class="exec-line"><span class="exec-step">5</span> Stop at 29,080. Trail to 29,150 after T1 hit</div>
+      <div class="exec-line"><span class="exec-step">⚡</span> If Venable speech is hawkish → DO NOT enter this play. Watch for short at 29,215+</div>
+    </div>
+
+    <div style="margin-top:0.75rem;display:flex;gap:1rem;">
+      <div class="rr-box">
+        <span class="rr-label">Risk</span>
+        <span class="rr-val" style="color:var(--red);">~$475 / MNQ contract</span>
+      </div>
+      <div class="rr-box">
+        <span class="rr-label">R:R to T2</span>
+        <span class="rr-val" style="color:var(--green);">~2R</span>
+      </div>
+      <div class="rr-box">
+        <span class="rr-label">R:R to T3</span>
+        <span class="rr-val" style="color:var(--green);">~4.3R</span>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ── Play 3: MNQ Short (conditional) ──────────────────────────────── -->
+<div class="card" style="margin-bottom:1rem;border-color:#3a2a1a;">
+  <div class="card-title">
+    <span style="color:var(--yellow);">▼ PLAY 3 — MNQ SHORT (CONDITIONAL — HAWKISH FED)</span>
+    <span style="margin-left:auto;font-size:10px;color:var(--yellow);">ONLY IF VENABLE IS HAWKISH</span>
+  </div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
+    <div class="level-grid">
+      <div class="level-row level-entry" style="border:1px solid var(--yellow);border-radius:4px;margin:4px 0;">
+        <span class="level-label" style="color:var(--yellow);font-weight:700;">▶ SHORT ENTRY</span>
+        <span class="level-price" style="color:var(--yellow);">29,215 – 29,230</span>
+        <span class="level-note">Equilibrium supply / failed rally zone</span>
+      </div>
+      <div class="level-row level-resist">
+        <span class="level-label">T1</span>
+        <span class="level-price">29,140</span>
+        <span class="level-note">Demand / 1/2 cover</span>
+      </div>
+      <div class="level-row level-resist">
+        <span class="level-label">T2</span>
+        <span class="level-price">29,080</span>
+        <span class="level-note">Full exit — weak low zone</span>
+      </div>
+      <div class="level-row level-stop">
+        <span class="level-label">STOP</span>
+        <span class="level-price" style="color:var(--red);">29,265</span>
+        <span class="level-note">Above equilibrium / HH break → invalidated</span>
+      </div>
+    </div>
+    <div class="exec-script">
+      <div class="exec-title">EXECUTION SCRIPT</div>
+      <div class="exec-line"><span class="exec-step">1</span> Trigger: Venable speech with rate-hike language OR NY Fed Services miss</div>
+      <div class="exec-line"><span class="exec-step">2</span> Wait for NQ to rip into 29,215–29,230 and REJECT (bearish engulf or shooting star 5m)</div>
+      <div class="exec-line"><span class="exec-step">3</span> Short at 29,215–29,225. Stop 29,265. Size for 1R max risk</div>
+      <div class="exec-line"><span class="exec-step">4</span> T1: 29,140 (half cover). T2: 29,080 (full)</div>
+      <div class="exec-line"><span class="exec-step">⚡</span> If oil continues surging + DXY breaks lower, DO NOT short NQ — correlation will override</div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Rules panel ───────────────────────────────────────────────────── -->
+<div class="card" style="border-color:#2a2a1a;">
+  <div class="card-title">Session Rules</div>
+  <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0.75rem;font-size:12px;">
+    <div>
+      <div style="color:var(--text2);font-size:10px;text-transform:uppercase;margin-bottom:4px;">Execution</div>
+      <div style="color:var(--text);line-height:1.8;">
+        No entries within 2 min of catalyst<br>
+        Wait for 5m candle close in zone<br>
+        Max 2 adds — no averaging losers<br>
+        Confirm MOM aligns before entry
+      </div>
+    </div>
+    <div>
+      <div style="color:var(--text2);font-size:10px;text-transform:uppercase;margin-bottom:4px;">Risk</div>
+      <div style="color:var(--text);line-height:1.8;">
+        Max 2% account per play<br>
+        Stop is hard — no moving wider<br>
+        B/E stop after first target hit<br>
+        If Iran news reverses → exit oil immediately
+      </div>
+    </div>
+    <div>
+      <div style="color:var(--text2);font-size:10px;text-transform:uppercase;margin-bottom:4px;">Invalidation</div>
+      <div style="color:var(--text);line-height:1.8;">
+        CL below 99.72 → no oil longs<br>
+        MNQ below 29,080 → no longs<br>
+        DXY reclaims 99.40+ → reassess<br>
+        VIX above 21 → cut size 50%
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  /* Catalyst rows */
+  .catalyst-row {
+    display: grid;
+    grid-template-columns: 80px 55px 220px 1fr 80px;
+    gap: 0.75rem;
+    align-items: center;
+    padding: 6px 10px;
+    border-radius: 4px;
+    font-size: 12px;
+  }
+  .catalyst-high { background: #1a1a13; }
+  .catalyst-med  { background: #13181a; }
+  .catalyst-low  { background: #131313; }
+  .cat-time { color: var(--text2); font-size: 11px; }
+  .cat-name { color: var(--text); font-weight: 600; }
+  .cat-note { color: var(--text2); font-size: 11px; }
+  .cat-impact { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 10px; font-weight: 700; text-align: center; }
+  .cat-impact-high { background: #2a1a1a; color: var(--red); border: 1px solid #5a2a2a; }
+  .cat-impact-med  { background: #1a1a2a; color: var(--accent); border: 1px solid #2a3a5a; }
+  .cat-impact-low  { background: #1a1a1a; color: var(--text2); border: 1px solid var(--border); }
+  .cat-status { font-size: 10px; color: var(--text2); text-align: right; }
+
+  /* Play cards */
+  .play-card { border-color: var(--border); }
+  .play-long { border-top: 2px solid var(--green); }
+
+  /* Level grid */
+  .level-grid { display: flex; flex-direction: column; gap: 3px; margin-bottom: 0.75rem; }
+  .level-row { display: grid; grid-template-columns: 140px 130px 1fr; gap: 0.5rem; align-items: center; padding: 5px 8px; border-radius: 3px; font-size: 11px; }
+  .level-resist { background: #17171f; }
+  .level-entry  { background: #151f15; }
+  .level-stop   { background: #1f1515; }
+  .level-label { color: var(--text2); font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .level-price { font-weight: 700; font-size: 13px; color: var(--text); }
+  .level-note  { color: var(--text2); font-size: 10px; }
+
+  /* Exec script */
+  .exec-script { background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 0.6rem 0.75rem; }
+  .exec-title  { font-size: 10px; text-transform: uppercase; color: var(--text2); letter-spacing: 0.08em; margin-bottom: 0.4rem; }
+  .exec-line   { display: flex; gap: 0.5rem; align-items: flex-start; padding: 2px 0; font-size: 11px; color: var(--text); line-height: 1.5; }
+  .exec-step   { flex-shrink:0; background: var(--bg3); border: 1px solid var(--border); border-radius: 3px; padding: 0 5px; font-size: 10px; color: var(--accent); min-width: 20px; text-align: center; }
+
+  /* R:R */
+  .rr-box { background: var(--bg3); border: 1px solid var(--border); border-radius: 4px; padding: 4px 10px; }
+  .rr-label { font-size: 10px; color: var(--text2); display: block; }
+  .rr-val   { font-size: 12px; font-weight: 700; }
+</style>
+
+<script>
+  // ── Market clock + session badge ────────────────────────────────────
+  function updateClock() {
+    const now = new Date();
+    const et = new Date(now.toLocaleString('en-US', { timeZone: 'America/New_York' }));
+    const h = et.getHours(), m = et.getMinutes(), s = et.getSeconds();
+    const pad = n => String(n).padStart(2, '0');
+    document.getElementById('market-clock').textContent =
+      `ET ${pad(h)}:${pad(m)}:${pad(s)}`;
+
+    const totalMin = h * 60 + m;
+    const badge = document.getElementById('session-badge');
+    let session, bg, color, border;
+    if (totalMin >= 930 && totalMin < 960) {
+      session = 'NY OPEN'; bg = '#1a3a1a'; color = '#4caf7d'; border = '#2a6a2a';
+    } else if (totalMin >= 930 && totalMin < 1120) {
+      session = 'NY SESSION'; bg = '#1a2a3a'; color = '#6c8ef5'; border = '#2a4a6a';
+    } else if (totalMin >= 1200 && totalMin < 1360) {
+      session = 'NY CLOSE'; bg = '#2a2a1a'; color = '#e0a535'; border = '#5a5a1a';
+    } else if (totalMin < 510 || totalMin >= 1380) {
+      session = 'OVERNIGHT'; bg = '#1a1a2a'; color = '#8888aa'; border = '#2a2a3a';
+    } else if (totalMin >= 510 && totalMin < 930) {
+      session = 'PRE-MARKET'; bg = '#1a1a2a'; color = '#b06cf5'; border = '#3a2a5a';
+    } else {
+      session = 'AFTER HOURS'; bg = '#1a1a1a'; color = '#8888aa'; border = '#2a2a2a';
+    }
+    badge.textContent = session;
+    badge.style.background = bg;
+    badge.style.color = color;
+    badge.style.border = `1px solid ${border}`;
+
+    // Mark past catalysts
+    const cats = [
+      { id: 'cat-0830', hour: 8, min: 30 },
+    ];
+    cats.forEach(c => {
+      const el = document.getElementById(c.id + '-status');
+      if (el) {
+        const catMin = c.hour * 60 + c.min;
+        el.textContent = totalMin > catMin ? 'FIRED' : 'PENDING';
+        el.style.color = totalMin > catMin ? 'var(--text2)' : 'var(--yellow)';
+      }
+    });
+  }
+
+  updateClock();
+  setInterval(updateClock, 1000);
+</script>
+
+{% endblock %}
