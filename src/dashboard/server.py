@@ -104,6 +104,12 @@ def create_app() -> FastAPI:
             "all_tools": list(TOOL_DEFINITIONS.keys()),
         })
 
+    @app.get("/trading", response_class=HTMLResponse)
+    async def trading_page(request: Request):
+        return templates.TemplateResponse(request, "trading.html", {
+            "active_page": "trading",
+        })
+
     @app.get("/settings", response_class=HTMLResponse)
     async def settings_page(request: Request):
         cfg = get_settings()
