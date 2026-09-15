@@ -262,5 +262,39 @@ def agents_memory_clear(agent_id: str = typer.Argument(...)):
         raise typer.Exit(1)
 
 
+@cli.command("gex")
+def gex(
+    root: str = typer.Argument("QQQ", help="Option root on CBOE (QQQ, SPY, SPX, NDX…)"),
+    expiry: str = typer.Option("next", "--expiry", "-e", help="next | all | week | YYMMDD[,YYMMDD]"),
+    strikes: int = typer.Option(25, "--strikes", "-n", help="Strikes each side of spot to consider"),
+    rows: int = typer.Option(10, "--rows", help="Strikes each side of spot to print"),
+    rank: str = typer.Option("oi", "--rank", help="Wall ranking: oi (default) | gex (gamma-weighted)"),
+    scale: float = typer.Option(0.0, "--scale", "-s", help="Also print levels scaled to this chart price (e.g. current MNQ)"),
+    scale_label: str = typer.Option("MNQ", "--scale-label"),
+    json_out: bool = typer.Option(False, "--json", help="Machine-readable output"),
+):
+    """Dealer gamma levels (flip, call/put walls) from CBOE's free delayed chain."""
+    import json
+    from src.options import fetch_chain, compute_levels, format_report, levels_to_dict
+    from src.options.gex import resolve_expiries
+
+    async def _go():
+        chain = await fetch_chain(root)
+        exps = resolve_expiries(chain, expiry)
+        if not exps:
+            raise ValueError(f"No expiry matches '{expiry}' for {chain.symbol}")
+        return compute_levels(chain, exps, strikes_each_side=strikes, rank=rank)
+
+    try:
+        lv = asyncio.run(_go())
+    except Exception as e:
+        typer.echo(f"Error: {e}", err=True)
+        raise typer.Exit(1)
+    if json_out:
+        typer.echo(json.dumps(levels_to_dict(lv), indent=2))
+    else:
+        typer.echo(format_report(lv, rows_each_side=rows, scale=scale, scale_label=scale_label))
+
+
 if __name__ == "__main__":
     cli()

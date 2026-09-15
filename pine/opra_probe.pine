@@ -1,0 +1,37 @@
+//@version=6
+// OPRA feed probe — which fields TradingView actually serves for one option
+// contract. Add to any chart, read the table. "—" means the symbol/field did
+// not resolve. Used to configure Claude Session Engine's chain auto-fill.
+indicator("OPRA probe", overlay = true, dynamic_requests = true)
+
+string root   = input.string("QQQ",    "Root")
+string exp    = input.string("260915", "Expiry YYMMDD")
+float  strike = input.float(709,       "Strike")
+
+string dec = "OPRA:" + root + exp + "C" + str.tostring(strike, "0.0#")
+string occ = "OPRA:" + root + exp + "C" + str.tostring(math.round(strike * 1000), "00000000")
+
+f_px(float v) => na(v) ? "—" : str.tostring(v, "#.##")
+
+if barstate.islast
+    float decClose = request.security(dec,         "D", close,  ignore_invalid_symbol = true)
+    float decVol   = request.security(dec,         "D", volume, ignore_invalid_symbol = true)
+    float decOI    = request.security(dec + "_OI", "D", close,  ignore_invalid_symbol = true)
+    float occClose = request.security(occ,         "D", close,  ignore_invalid_symbol = true)
+    float occOI    = request.security(occ + "_OI", "D", close,  ignore_invalid_symbol = true)
+
+    var table t = table.new(position.middle_center, 2, 7, bgcolor = color.new(#000000, 10), border_width = 1, border_color = color.gray, frame_width = 2, frame_color = #2962ff)
+    table.cell(t, 0, 0, "OPRA PROBE",        text_color = #2962ff, text_halign = text.align_center)
+    table.cell(t, 1, 0, dec,                 text_color = #2962ff, text_halign = text.align_center)
+    table.cell(t, 0, 1, "decimal  close",    text_color = color.gray)
+    table.cell(t, 1, 1, f_px(decClose),      text_color = na(decClose) ? color.red : color.lime)
+    table.cell(t, 0, 2, "decimal  volume",   text_color = color.gray)
+    table.cell(t, 1, 2, f_px(decVol),        text_color = na(decVol)   ? color.red : color.lime)
+    table.cell(t, 0, 3, "decimal  _OI",      text_color = color.gray)
+    table.cell(t, 1, 3, f_px(decOI),         text_color = na(decOI)    ? color.red : color.lime)
+    table.cell(t, 0, 4, "OCC      close",    text_color = color.gray)
+    table.cell(t, 1, 4, f_px(occClose),      text_color = na(occClose) ? color.red : color.lime)
+    table.cell(t, 0, 5, "OCC      _OI",      text_color = color.gray)
+    table.cell(t, 1, 5, f_px(occOI),         text_color = na(occOI)    ? color.red : color.lime)
+    table.cell(t, 0, 6, "OCC symbol",        text_color = color.gray)
+    table.cell(t, 1, 6, occ,                 text_color = color.white)
