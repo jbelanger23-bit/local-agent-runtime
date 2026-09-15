@@ -84,7 +84,9 @@ string tz          = "America/New_York"
 bool   showImb     = input.bool(true, "Dot imbalanced rows", group = G_UI)
 bool   showZones   = input.bool(true, "Draw stacked zones",  group = G_UI)
 bool   showPanel   = input.bool(true, "Show imbalance panel", group = G_UI)
+string panelPos    = input.string("Middle Right", "  • position", group = G_UI, options = ["Top Left","Top Center","Top Right","Middle Left","Middle Center","Middle Right","Bottom Left","Bottom Center","Bottom Right"], tooltip = "Pine tables snap to one of nine anchors — they cannot be dragged. Default is Middle Right so it sits under the Session Engine dashboard when both are on the chart.")
 int    panelRows   = input.int(8,     "  • rows listed",     group = G_UI, minval = 3, maxval = 20)
+string panelSizeIn = input.string("Small", "  • text size", group = G_UI, options = ["Tiny","Small","Normal"])
 color  buyCol      = input.color(#089981, "Buy",  group = G_UI, inline = "c")
 color  sellCol     = input.color(#f23645, "Sell", group = G_UI, inline = "c")
 
@@ -363,18 +365,29 @@ plot(vwap,  "VWAP",    color.new(#2962ff, 40), 1)
 //  PANEL — the imbalances found on the last bar, the live zones, the state
 // ============================================================================
 var table pnl = na
+string pSz = panelSizeIn == "Tiny" ? size.tiny : panelSizeIn == "Normal" ? size.normal : size.small
+string pPos = switch panelPos
+    "Top Left"      => position.top_left
+    "Top Center"    => position.top_center
+    "Top Right"     => position.top_right
+    "Middle Left"   => position.middle_left
+    "Middle Center" => position.middle_center
+    "Middle Right"  => position.middle_right
+    "Bottom Left"   => position.bottom_left
+    "Bottom Center" => position.bottom_center
+    =>                 position.bottom_right
 f_cell(int r, string k, string v, color c) =>
-    table.cell(pnl, 0, r, k, text_color = color.gray, text_size = size.small, text_halign = text.align_left)
-    table.cell(pnl, 1, r, v, text_color = c,          text_size = size.small, text_halign = text.align_right)
+    table.cell(pnl, 0, r, k, text_color = color.gray, text_size = pSz, text_halign = text.align_left)
+    table.cell(pnl, 1, r, v, text_color = c,          text_size = pSz, text_halign = text.align_right)
 
 if showPanel and barstate.islast
     int hdr = 9
     if na(pnl)
-        pnl := table.new(position.top_right, 2, hdr + panelRows + 1, bgcolor = color.new(#000000, 15), border_width = 1, border_color = color.new(chart.fg_color, 80), frame_width = 2, frame_color = color.new(#2962ff, 50))
+        pnl := table.new(pPos, 2, hdr + panelRows + 1, bgcolor = color.new(#000000, 15), border_width = 1, border_color = color.new(chart.fg_color, 80), frame_width = 2, frame_color = color.new(#2962ff, 50))
     table.clear(pnl, 0, 0, 1, hdr + panelRows)
     string fpTxt = not fpOK ? "NO FOOTPRINT DATA" : str.tostring(nRows) + " rows × " + str.tostring(ticksPerRow) + "t"
-    table.cell(pnl, 0, 0, "FOOTPRINT", text_color = #2962ff, text_size = size.small, bgcolor = color.new(#2962ff, 86))
-    table.cell(pnl, 1, 0, fpTxt, text_color = fpOK ? #2962ff : #ff9800, text_size = size.small, bgcolor = color.new(#2962ff, 86))
+    table.cell(pnl, 0, 0, "FOOTPRINT", text_color = #2962ff, text_size = pSz, bgcolor = color.new(#2962ff, 86))
+    table.cell(pnl, 1, 0, fpTxt, text_color = fpOK ? #2962ff : #ff9800, text_size = pSz, bgcolor = color.new(#2962ff, 86))
     f_cell(1, "Delta",        not fpOK ? "—" : (fpDelta > 0 ? "+" : "") + str.tostring(fpDelta, "#") + "  (" + str.tostring(dFrac * 100, "#") + "%)", na(fpDelta) ? color.gray : fpDelta > 0 ? buyCol : sellCol)
     f_cell(2, "POC / VAH / VAL", not fpOK ? "—" : str.tostring(pocPx, format.mintick) + "  " + str.tostring(vahPx, format.mintick) + " / " + str.tostring(valPx, format.mintick), color.white)
     f_cell(3, "Imbalances",   str.tostring(nBuyImb) + " buy  /  " + str.tostring(nSellImb) + " sell", nBuyImb > nSellImb ? buyCol : nSellImb > nBuyImb ? sellCol : color.gray)
@@ -392,8 +405,8 @@ if showPanel and barstate.islast
     f_cell(7, "Live zones",   str.tostring(liveBull) + " support  /  " + str.tostring(liveBear) + " resistance", color.white)
     f_cell(8, "Session",      (inKZ ? "IN WINDOW" : "outside") + (inFlat ? " • FLAT" : "") + "  •  " + str.tostring(tradesToday) + "/" + str.tostring(maxPerDay) + " today", inKZ ? buyCol : color.gray)
     // imbalanced rows, highest first
-    table.cell(pnl, 0, hdr, "IMBALANCED ROWS", text_color = #2962ff, text_size = size.small, bgcolor = color.new(#2962ff, 86))
-    table.cell(pnl, 1, hdr, "price   buy / sell", text_color = #2962ff, text_size = size.small, bgcolor = color.new(#2962ff, 86))
+    table.cell(pnl, 0, hdr, "IMBALANCED ROWS", text_color = #2962ff, text_size = pSz, bgcolor = color.new(#2962ff, 86))
+    table.cell(pnl, 1, hdr, "price   buy / sell", text_color = #2962ff, text_size = pSz, bgcolor = color.new(#2962ff, 86))
     int m = array.size(imbPx)
     int shown = 0
     if m > 0

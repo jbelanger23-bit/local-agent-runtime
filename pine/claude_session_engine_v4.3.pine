@@ -277,7 +277,7 @@ bool   structNeedDelta = input.bool(false,"Setup must agree with delta",        
 
 // ---------------------------------------------------------------- dashboard
 bool   showDash    = input.bool(true, "Show Dashboard",             group = G_DASH)
-string dashPos     = input.string("Top Right", "Position",          group = G_DASH, options = ["Top Right","Top Left","Bottom Right","Bottom Left"])
+string dashPos     = input.string("Top Right", "Position",          group = G_DASH, options = ["Top Left","Top Center","Top Right","Middle Left","Middle Center","Middle Right","Bottom Left","Bottom Center","Bottom Right"], tooltip = "Pine tables snap to one of nine anchors — they cannot be dragged. Pick the one that keeps this panel clear of your other indicators' panels.")
 int    dashSize    = input.int(1,     "Text Size (0/1/2)",           group = G_DASH, minval = 0, maxval = 2)
 bool   showHdrs    = input.bool(true, "Show section headers",        group = G_DASH)
 
@@ -1355,10 +1355,15 @@ var table dash = na
 
 if showDash and barstate.islast
     string tPos = switch dashPos
-        "Top Right"    => position.top_right
-        "Top Left"     => position.top_left
-        "Bottom Right" => position.bottom_right
-        =>                position.bottom_left
+        "Top Left"      => position.top_left
+        "Top Center"    => position.top_center
+        "Top Right"     => position.top_right
+        "Middle Left"   => position.middle_left
+        "Middle Center" => position.middle_center
+        "Middle Right"  => position.middle_right
+        "Bottom Left"   => position.bottom_left
+        "Bottom Center" => position.bottom_center
+        =>                 position.bottom_right
 
     string txtSz = switch dashSize
         0 => size.tiny
