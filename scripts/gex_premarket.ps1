@@ -14,11 +14,24 @@ param(
 )
 
 $repo = Split-Path -Parent $PSScriptRoot
-$py = $Python
-if (-not $py) { $py = Join-Path $repo ".venv\Scripts\python.exe" }
-if (-not (Test-Path $py)) {
-    $launcher = Get-Command py -ErrorAction SilentlyContinue
-    if ($launcher) { $py = $launcher.Source } else { throw "No Python found: create .venv or pass -Python <path>" }
+
+# Interpreter: -Python, then $env:AGENTRT_PYTHON, then the nearest .venv walking
+# up from the repo (a git worktree lives under the main checkout, whose .venv
+# is the one that has the deps), then the py launcher.
+$candidates = @()
+if ($Python)             { $candidates += $Python }
+if ($env:AGENTRT_PYTHON) { $candidates += $env:AGENTRT_PYTHON }
+$dir = $repo
+while ($dir) {
+    $candidates += (Join-Path $dir ".venv\Scripts\python.exe")
+    $parent = Split-Path -Parent $dir
+    if ($parent -eq $dir) { break }
+    $dir = $parent
+}
+$py = $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+if (-not $py) {
+    $launcher = Get-Command py, python -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($launcher) { $py = $launcher.Source } else { throw "No Python found: create .venv, set AGENTRT_PYTHON, or pass -Python <path>" }
 }
 
 $outDir = Join-Path $repo "data\gex"
