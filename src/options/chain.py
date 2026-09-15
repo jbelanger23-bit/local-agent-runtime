@@ -11,8 +11,26 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
+
+
+def _nth_sunday(year: int, month: int, n: int) -> date:
+    d = date(year, month, 1)
+    d += timedelta(days=(6 - d.weekday()) % 7)      # first Sunday
+    return d + timedelta(days=7 * (n - 1))
+
+
+def utc_to_eastern(utc: datetime) -> datetime:
+    """Naive UTC → naive America/New_York. US rule: EDT (UTC-4) from the
+    second Sunday of March 02:00 local to the first Sunday of November 02:00
+    local, EST (UTC-5) otherwise. Self-contained because the Windows Store
+    Python ships without tzdata."""
+    y = utc.year
+    dst_start = datetime.combine(_nth_sunday(y, 3, 2), datetime.min.time()) + timedelta(hours=7)   # 02:00 EST = 07:00 UTC
+    dst_end   = datetime.combine(_nth_sunday(y, 11, 1), datetime.min.time()) + timedelta(hours=6)  # 02:00 EDT = 06:00 UTC
+    offset = 4 if dst_start <= utc < dst_end else 5
+    return utc - timedelta(hours=offset)
 
 CBOE_URL = "https://cdn.cboe.com/api/global/delayed_quotes/options/{symbol}.json"
 
@@ -46,7 +64,7 @@ class Contract:
 class Chain:
     symbol: str
     spot: float
-    timestamp: datetime          # naive, exchange-local (America/New_York)
+    timestamp: datetime          # naive, exchange-local (America/New_York), converted from CBOE's UTC
     contracts: List[Contract] = field(default_factory=list)
     iv30: Optional[float] = None
 
@@ -87,11 +105,14 @@ def parse_occ(option: str) -> Optional[tuple]:
 
 def parse_chain(payload: dict) -> Chain:
     data = payload.get("data", payload)
+    # CBOE stamps the feed in UTC (verified: a 20:00 ET fetch reads 00:00
+    # next day). Everything downstream — expiry roll, time-to-expiry — is
+    # in exchange time, so convert here.
     ts_raw = payload.get("timestamp") or data.get("timestamp") or ""
     try:
-        ts = datetime.strptime(ts_raw, "%Y-%m-%d %H:%M:%S")
+        ts = utc_to_eastern(datetime.strptime(ts_raw, "%Y-%m-%d %H:%M:%S"))
     except ValueError:
-        ts = datetime.now()
+        ts = utc_to_eastern(datetime.utcnow())
     contracts: List[Contract] = []
     for o in data.get("options", []):
         parsed = parse_occ(o.get("option", ""))

@@ -3,11 +3,11 @@ test_gex.py — option-chain parsing and GEX level computation (offline).
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
-from src.options.chain import cboe_symbol, parse_chain, parse_occ
+from src.options.chain import cboe_symbol, parse_chain, parse_occ, utc_to_eastern
 from src.options.gex import bs_gamma, compute_levels, find_flip, resolve_expiries
 from src.options.report import format_report, levels_to_dict
 
@@ -58,12 +58,32 @@ def test_parse_chain_and_expiries():
     assert ch.next_expiry() == date(2026, 9, 15)
 
 
+def test_cboe_timestamp_is_utc_converted_to_eastern():
+    # 17:50 UTC on 15 Sep (EDT) is 13:50 ET — mid-session, 0DTE still alive
+    ch = parse_chain(_payload(ts="2026-09-15 17:50:00"))
+    assert ch.timestamp == datetime(2026, 9, 15, 13, 50)
+    assert ch.next_expiry() == date(2026, 9, 15)
+    # 00:15 UTC on 15 Sep is 20:15 ET on the 14th
+    ch = parse_chain(_payload(ts="2026-09-15 00:15:00"))
+    assert ch.timestamp == datetime(2026, 9, 14, 20, 15)
+
+
+def test_utc_to_eastern_dst_boundaries():
+    assert utc_to_eastern(datetime(2026, 1, 15, 12, 0)) == datetime(2026, 1, 15, 7, 0)    # EST
+    assert utc_to_eastern(datetime(2026, 7, 15, 12, 0)) == datetime(2026, 7, 15, 8, 0)    # EDT
+    # 2026: DST starts Sun 8 Mar 07:00 UTC, ends Sun 1 Nov 06:00 UTC
+    assert utc_to_eastern(datetime(2026, 3, 8, 6, 59)) == datetime(2026, 3, 8, 1, 59)
+    assert utc_to_eastern(datetime(2026, 3, 8, 7, 0)) == datetime(2026, 3, 8, 3, 0)
+    assert utc_to_eastern(datetime(2026, 11, 1, 5, 59)) == datetime(2026, 11, 1, 1, 59)
+    assert utc_to_eastern(datetime(2026, 11, 1, 6, 0)) == datetime(2026, 11, 1, 1, 0)
+
+
 def test_next_expiry_rolls_after_close():
-    # 19:30 on the 15th: the 15th has expired, next is Oct 16
-    ch = parse_chain(_payload(ts="2026-09-15 19:30:00"))
+    # 21:30 UTC = 17:30 ET on the 15th: the 15th has expired, next is Oct 16
+    ch = parse_chain(_payload(ts="2026-09-15 21:30:00"))
     assert ch.next_expiry() == date(2026, 10, 16)
-    # 10:00 on the 15th: still alive
-    ch = parse_chain(_payload(ts="2026-09-15 10:00:00"))
+    # 14:00 UTC = 10:00 ET on the 15th: still alive
+    ch = parse_chain(_payload(ts="2026-09-15 14:00:00"))
     assert ch.next_expiry() == date(2026, 9, 15)
 
 
