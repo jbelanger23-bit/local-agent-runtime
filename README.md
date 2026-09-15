@@ -84,7 +84,52 @@ python -m src.app agents stop trader
 python -m src.app agents restart research
 python -m src.app agents logs trader --n 100
 python -m src.app agents memory-clear trader
+
+python -m src.app gex                        # QQQ gamma levels, next expiry
+python -m src.app gex QQQ -e all -s 29160    # all expiries, also scaled to MNQ 29160
+python -m src.app gex SPX -e week --json     # SPX, expiries within 7 days, JSON
 ```
+
+---
+
+## Option-Chain Gamma Levels (`gex`)
+
+Pulls the free CBOE delayed chain (OI, IV, gamma per contract — no key) and
+prints the dealer-gamma levels the TradingView **Claude Session Engine**
+([pine/claude_session_engine_v4.3.pine](pine/claude_session_engine_v4.3.pine))
+uses: gamma flip, call walls, put walls, plus a strike table and a
+`PASTE INTO PINE` block.
+
+```
+PASTE INTO PINE  (Gamma / GEX group, manual boxes - units: QQQ)
+  Gamma flip / HVL       718.30
+  Call wall              730.00
+  Call wall 2            720.00
+  Put wall               710.00
+  Put wall 2             705.00
+```
+
+Type those five numbers into the indicator's *Gamma / GEX* boxes as-is (QQQ
+units — the script multiplies by the live MNQ/QQQ ratio). Boxes left at 0 are
+filled from TradingView's own option-chain **volume** scan, since TradingView
+does not expose option open interest to Pine.
+
+| Option | Meaning |
+|--------|---------|
+| `-e / --expiry` | `next` (default: today until 16:00 ET, then next listed) · `all` · `week` · `YYMMDD[,YYMMDD]` |
+| `-n / --strikes` | strikes each side of spot considered (default 25) |
+| `--rank` | wall ranking: `oi` (default) or `gex` (gamma-weighted) |
+| `-s / --scale` | also print levels scaled to this chart price (e.g. current MNQ) |
+| `--json` | machine-readable output |
+
+**Pre-market print:** `scripts/gex_premarket.ps1` runs the report and archives
+it under `data/gex/`. Register it with Task Scheduler for 08:30 Mon–Fri:
+
+```bash
+schtasks /Create /TN "GEX premarket" /SC WEEKLY /D MON,TUE,WED,THU,FRI /ST 08:30 /TR "powershell -NoProfile -ExecutionPolicy Bypass -File C:\path\to\Treading\scripts\gex_premarket.ps1"
+```
+
+Or from Telegram: `/gex`, `/gex QQQ all`, `/gex SPX 261218`.
 
 ---
 
@@ -135,6 +180,7 @@ DASHBOARD_AUTH_PASS=changeme
 | `/use <name>` | Bind this chat to a specific agent |
 | `/status` | System status (uptime, CPU, RAM) |
 | `/reset` | Clear agent memory for this chat |
+| `/gex [root] [expiry]` | Gamma flip + walls from the option chain (default `QQQ next`) |
 | `/help` | Show help |
 
 ### Message Routing

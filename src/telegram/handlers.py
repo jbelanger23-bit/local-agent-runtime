@@ -49,9 +49,33 @@ async def cmd_help(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         "/use <name> — bind this chat to an agent\n"
         "/status — system status\n"
         "/reset — clear agent memory for this chat\n"
+        "/gex [root] [expiry] — gamma levels from the option chain (default QQQ next)\n"
         "/help — this message"
     )
     await update.message.reply_text(text)
+
+
+async def cmd_gex(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    """/gex [root] [next|all|week|YYMMDD] — flip + walls, ready to paste into Pine."""
+    if not _is_allowed(update.effective_user.id):
+        return
+    from src.options import fetch_chain, compute_levels, format_report
+    from src.options.gex import resolve_expiries
+
+    root = ctx.args[0] if ctx.args else "QQQ"
+    spec = ctx.args[1] if len(ctx.args) > 1 else "next"
+    try:
+        chain = await fetch_chain(root)
+        exps = resolve_expiries(chain, spec)
+        if not exps:
+            await update.message.reply_text(f"No expiry matches '{spec}' for {chain.symbol}.")
+            return
+        lv = compute_levels(chain, exps)
+    except Exception as e:
+        await update.message.reply_text(f"gex error: {e}")
+        return
+    report = format_report(lv, rows_each_side=6)
+    await _send_chunked(update, f"```\n{report}\n```")
 
 
 async def cmd_agents(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:

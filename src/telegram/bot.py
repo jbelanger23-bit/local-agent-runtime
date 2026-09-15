@@ -17,7 +17,7 @@ from telegram.ext import (
 from src.config import get_settings
 from src.supervisor.events import Event, EventType, get_bus
 from src.telegram.handlers import (
-    cmd_agents, cmd_help, cmd_reset, cmd_start, cmd_status, cmd_use,
+    cmd_agents, cmd_gex, cmd_help, cmd_reset, cmd_start, cmd_status, cmd_use,
     handle_message,
 )
 
@@ -83,6 +83,7 @@ def build_application() -> Application:
     app.add_handler(CommandHandler("use", cmd_use))
     app.add_handler(CommandHandler("status", cmd_status))
     app.add_handler(CommandHandler("reset", cmd_reset))
+    app.add_handler(CommandHandler("gex", cmd_gex))
     app.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND, guarded_message)
     )
@@ -106,14 +107,13 @@ async def run_bot(stop_event: Optional[asyncio.Event] = None) -> None:
             data={"message": "Telegram bot online"},
         ))
 
-        if stop_event:
-            await stop_event.wait()
-        else:
-            # Run forever
-            try:
-                await asyncio.Event().wait()
-            except asyncio.CancelledError:
-                pass
+        try:
+            if stop_event:
+                await stop_event.wait()
+            else:
+                await asyncio.Event().wait()   # run forever
+        except asyncio.CancelledError:
+            pass
         finally:
             bus.log("Telegram bot stopping")
             await app.updater.stop()

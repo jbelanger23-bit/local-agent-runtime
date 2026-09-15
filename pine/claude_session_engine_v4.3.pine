@@ -1,0 +1,1498 @@
+//@version=6
+// ============================================================================
+//  CLAUDE SESSION ENGINE v4.3
+//  v4.3 changes — OPTION CHAIN AUTO-FILL:
+//    • Gamma levels are now read from TradingView's own OPRA option chain
+//      instead of typed in. On the last bar the script scans N strikes each
+//      side of ATM (call + put), pulls today's contract volume per strike
+//      (TradingView does not expose option OI to Pine — probed 2026-09) and
+//      derives: call wall / call wall 2 (heaviest call strikes), put wall /
+//      put wall 2 (heaviest put strikes) and the gamma flip (spot where net
+//      dealer GEX crosses zero, Black-Scholes gamma with a flat IV).
+//    • Expiry auto-rolls: today until the 16:00 ET close, then next weekday.
+//    • Works on a proxy chart: trade MNQ, scan the QQQ chain — strikes are
+//      scaled through the live MNQ/QQQ ratio.
+//    • OI-based levels come from the repo's `python -m src.app gex QQQ`
+//      (CBOE delayed chain) pasted into the manual boxes in QQQ units; the
+//      script scales them. A filled box always beats the volume scan, which
+//      only fills boxes left at 0. Labels carry "OI" or "vol" accordingly.
+//    • Optional volume profile drawn to the right of price, one bar per strike.
+//    • Budget: Pine allows 40 unique request.*() calls (64 on Ultimate). The
+//      base engine uses 9, so the default 6 strikes/side (13 × 2 = 26) fits.
+//      The dashboard CHAIN section shows what was scanned and how many
+//      requests it cost.
+//  v4.2 changes — GAMMA / GEX:
+//    • Manual dealer-gamma levels drawn through f_level, regime detection,
+//      signal gating, negative-gamma scoring, dashboard section + alerts
+// ============================================================================
+indicator("Claude Session Engine v4.3", overlay = true, max_boxes_count = 500, max_lines_count = 500, max_labels_count = 500, dynamic_requests = true)
+
+// ============================================================================
+//  GROUPS
+// ============================================================================
+string G_STRUCT = "Structure"
+string G_FVG    = "Fair Value Gaps"
+string G_OB     = "Order Blocks"
+string G_POOLS  = "Liquidity / Liquidation Levels"
+string G_LEVELS = "Session Levels (Asia / London / NY)"
+string G_KEYLV  = "Key Price Levels"
+string G_GAMMA  = "Gamma / GEX"
+string G_CHAIN  = "Gamma / GEX — Option chain auto-fill"
+string G_STYLE  = "Level Styling"
+string G_LABEL  = "Labels"
+string G_KILL   = "Kill Zones"
+string G_SIGNAL = "Signal Engine"
+string G_DELTA  = "Delta / Order Flow (intrabar)"
+string G_DASH   = "Dashboard"
+string G_ROWS   = "Dashboard Rows"
+
+// ---------------------------------------------------------------- structure
+int    swingLen    = input.int(3,     "Swing Length",              group = G_STRUCT, minval = 2, maxval = 20)
+bool   showCHoCH   = input.bool(true, "Show CHoCH",                group = G_STRUCT)
+bool   showBOS     = input.bool(true, "Show BOS",                  group = G_STRUCT)
+bool   showSwings  = input.bool(false,"Show swing pivots (dots)",  group = G_STRUCT)
+bool   showBrkLine = input.bool(true, "Draw broken-level line",    group = G_STRUCT)
+color  bullCol     = input.color(#089981, "Bullish", group = G_STRUCT, inline = "sc")
+color  bearCol     = input.color(#f23645, "Bearish", group = G_STRUCT, inline = "sc")
+string structStyle = input.string("Dashed", "Structure line", group = G_STRUCT, inline = "sl", options = ["Solid","Dashed","Dotted"])
+int    structWidth = input.int(1, "", group = G_STRUCT, inline = "sl", minval = 1, maxval = 4)
+bool   structExtend= input.bool(false,"Extend structure lines right", group = G_STRUCT)
+
+// ---------------------------------------------------------------- fvg / ob
+bool   showFVG     = input.bool(true, "Show FVGs",                 group = G_FVG)
+int    fvgMaxAge   = input.int(50,    "FVG Max Age (bars)",         group = G_FVG, minval = 10)
+float  fvgMinSize  = input.float(0.5, "FVG Min Size (ATR mult)",   group = G_FVG, step = 0.1)
+color  fvgBullCol  = input.color(#089981, "Bull", group = G_FVG, inline = "fc")
+color  fvgBearCol  = input.color(#f23645, "Bear", group = G_FVG, inline = "fc")
+
+bool   showOB      = input.bool(true, "Show Order Blocks",         group = G_OB)
+int    obMaxAge    = input.int(80,    "OB Max Age (bars)",          group = G_OB, minval = 10)
+color  obBullCol   = input.color(#2962ff, "Bull", group = G_OB, inline = "oc")
+color  obBearCol   = input.color(#ab47bc, "Bear", group = G_OB, inline = "oc")
+
+// ---------------------------------------------------------------- pools
+bool   showPools   = input.bool(true,  "Show liquidity pools (BSL / SSL)", group = G_POOLS, tooltip = "Untapped swing highs = buy-side liquidity (short stops). Untapped swing lows = sell-side liquidity (long stops). These are the levels price cascades into.")
+int    poolLen     = input.int(5,      "Pool pivot length",               group = G_POOLS, minval = 2, maxval = 25)
+float  eqTol       = input.float(0.15, "Equal high/low tolerance (ATR)",  group = G_POOLS, minval = 0.0, step = 0.05)
+int    poolMaxAge  = input.int(300,    "Pool max age (bars)",             group = G_POOLS, minval = 20)
+int    maxPools    = input.int(10,     "Max pools per side",              group = G_POOLS, minval = 2, maxval = 30)
+bool   showSweepX  = input.bool(true,  "Mark sweeps with ×",              group = G_POOLS)
+color  bslCol      = input.color(#26c6da, "BSL", group = G_POOLS, inline = "p1")
+string bslStyle    = input.string("Dashed", "", group = G_POOLS, inline = "p1", options = ["Solid","Dashed","Dotted"])
+int    bslWidth    = input.int(1, "", group = G_POOLS, inline = "p1", minval = 1, maxval = 4)
+color  sslCol      = input.color(#ffa726, "SSL", group = G_POOLS, inline = "p2")
+string sslStyle    = input.string("Dashed", "", group = G_POOLS, inline = "p2", options = ["Solid","Dashed","Dotted"])
+int    sslWidth    = input.int(1, "", group = G_POOLS, inline = "p2", minval = 1, maxval = 4)
+string eqStyle     = input.string("Solid", "EQH / EQL", group = G_POOLS, inline = "p3", options = ["Solid","Dashed","Dotted"])
+int    eqWidth     = input.int(2, "", group = G_POOLS, inline = "p3", minval = 1, maxval = 5)
+
+// ---------------------------------------------------------------- sessions
+bool   showSessLvl = input.bool(true,  "Show session highs / lows",        group = G_LEVELS)
+bool   showAsia    = input.bool(true,  "Asia live",  group = G_LEVELS, inline = "a0")
+bool   showAsiaP   = input.bool(true,  "prev Asia",  group = G_LEVELS, inline = "a0")
+bool   showLondon  = input.bool(true,  "London live",group = G_LEVELS, inline = "l0")
+bool   showLondonP = input.bool(true,  "prev London",group = G_LEVELS, inline = "l0")
+bool   showNY      = input.bool(true,  "NY live",    group = G_LEVELS, inline = "n0")
+bool   showNYP     = input.bool(true,  "prev NY",    group = G_LEVELS, inline = "n0")
+bool   showSessMid = input.bool(true,  "Session range midpoints (EQ)",     group = G_LEVELS)
+string asiaSess    = input.session("2000-0000", "Asia window",   group = G_LEVELS)
+string lonSess     = input.session("0200-0500", "London window", group = G_LEVELS)
+string nySess      = input.session("0930-1600", "NY window",     group = G_LEVELS)
+
+// ---------------------------------------------------------------- key levels
+bool   showPDHL    = input.bool(true,  "Prev Day High / Low",              group = G_KEYLV)
+bool   showPWHL    = input.bool(true,  "Prev Week High / Low",             group = G_KEYLV)
+bool   showPdEQ    = input.bool(true,  "Prev Day equilibrium (50%)",       group = G_KEYLV)
+bool   showMidOpen = input.bool(true,  "Midnight open (00:00)",            group = G_KEYLV)
+bool   showNYOpen  = input.bool(true,  "NY cash open (09:30)",             group = G_KEYLV)
+bool   showWkOpen  = input.bool(false, "Weekly open",                      group = G_KEYLV)
+bool   showON      = input.bool(true,  "Overnight high / low",             group = G_KEYLV)
+string onSess      = input.session("1800-0930", "  • Overnight window",    group = G_KEYLV)
+bool   showIB      = input.bool(true,  "Initial balance high / low",       group = G_KEYLV)
+string ibSess      = input.session("0930-1030", "  • IB window",           group = G_KEYLV)
+bool   showRound   = input.bool(false, "Round-number levels",              group = G_KEYLV)
+float  rnStep      = input.float(100,  "  • Step (pts)",  group = G_KEYLV, inline = "rn", minval = 1)
+int    rnCount     = input.int(3,      "  • Each side",   group = G_KEYLV, inline = "rn", minval = 1, maxval = 10)
+
+// ---------------------------------------------------------------- gamma
+// Two sources feed these boxes:
+//   1. OI-based levels from `python -m src.app gex QQQ` (or /gex on Telegram),
+//      pasted here pre-market in QQQ units — the script scales them to the
+//      chart. A box that is on and non-zero always wins.
+//   2. Any box left at 0 is filled live from TradingView's option chain
+//      volume scan (group below). Volume ≠ OI, so the labels say which.
+bool   showGamma  = input.bool(true, "Show gamma levels", group = G_GAMMA, tooltip = "Paste the PASTE INTO PINE block from `python -m src.app gex` into the boxes below (QQQ units — the script scales them). Boxes left at 0 are filled from the live option-chain volume scan.")
+bool   gxManUnder = input.bool(true, "Manual levels are in chain units (QQQ)", group = G_GAMMA, tooltip = "ON: the numbers below are QQQ prices straight from the gex tool and get multiplied by the MNQ/QQQ ratio. OFF: you typed chart prices.")
+bool   gxGateSig  = input.bool(true, "Veto setups pinned to a wall", group = G_GAMMA, tooltip = "In positive gamma, dealer hedging defends the walls. A long fired with price already pinned under a call wall is buying into the hedge. This vetoes those, and the mirror case for shorts at a put wall.")
+bool   gxRoomReq  = input.bool(true, "Require R:R room to opposing wall", group = G_GAMMA, tooltip = "Kills setups where the nearest wall in the trade's direction sits closer than the take-profit. Nothing wrong with the setup — there just isn't room to make target before price hits the shelf. Inactive until a wall price exists.")
+bool   gxScoreOn  = input.bool(true, "Score negative-gamma regime", group = G_GAMMA, tooltip = "Below the flip, hedging amplifies moves and this engine's momentum setups get their follow-through. Adds one point to BOTH scores there, the way a volume spike does. Raises max score from 8 to 9.")
+bool   gxTintBg   = input.bool(false,"Tint background by regime", group = G_GAMMA, tooltip = "Off by default — kill zone shading already uses the background. Turning both on stacks two tints.")
+int    gxMagnetTk = input.int(12,    "Magnet zone (ticks)", group = G_GAMMA, minval = 1, tooltip = "How close price must sit to a wall to count as pinned. Rule of thumb: about a third of your average bar range. 12 suits MNQ / ES on 1–5m; raise it on higher timeframes or it will never trigger.")
+
+bool   gxFlipOn = input.bool(true,  "", group = G_GAMMA, inline = "g1")
+float  gxFlipPx = input.float(0.0,  "Gamma flip / HVL (manual)", group = G_GAMMA, inline = "g1", step = 0.25)
+bool   gxZeroOn = input.bool(false, "", group = G_GAMMA, inline = "g2")
+float  gxZeroPx = input.float(0.0,  "Zero gamma",       group = G_GAMMA, inline = "g2", step = 0.25)
+bool   gxCw1On  = input.bool(true,  "", group = G_GAMMA, inline = "g3")
+float  gxCw1Px  = input.float(0.0,  "Call wall (manual)",  group = G_GAMMA, inline = "g3", step = 0.25)
+bool   gxCw2On  = input.bool(false, "", group = G_GAMMA, inline = "g4")
+float  gxCw2Px  = input.float(0.0,  "Call wall 2 (manual)",group = G_GAMMA, inline = "g4", step = 0.25)
+bool   gxPw1On  = input.bool(true,  "", group = G_GAMMA, inline = "g5")
+float  gxPw1Px  = input.float(0.0,  "Put wall (manual)",   group = G_GAMMA, inline = "g5", step = 0.25)
+bool   gxPw2On  = input.bool(false, "", group = G_GAMMA, inline = "g6")
+float  gxPw2Px  = input.float(0.0,  "Put wall 2 (manual)", group = G_GAMMA, inline = "g6", step = 0.25)
+bool   gxC1On   = input.bool(false, "", group = G_GAMMA, inline = "g7")
+float  gxC1Px   = input.float(0.0,  "", group = G_GAMMA, inline = "g7", step = 0.25)
+string gxC1Nm   = input.string("0DTE PIN", "", group = G_GAMMA, inline = "g7")
+bool   gxC2On   = input.bool(false, "", group = G_GAMMA, inline = "g8")
+float  gxC2Px   = input.float(0.0,  "", group = G_GAMMA, inline = "g8", step = 0.25)
+string gxC2Nm   = input.string("VOL TRIGGER", "", group = G_GAMMA, inline = "g8")
+
+// ---------------------------------------------------------------- option chain
+bool   gxAuto      = input.bool(true, "Fill empty boxes from option chain volume", group = G_CHAIN, tooltip = "TradingView serves option volume (not OI) to Pine. Scans OPRA contracts around ATM on the last bar and fills any gamma box left at 0 with the heaviest-traded strikes and a volume-weighted flip. The scan is locked when the script loads (centre strike + expiry) so it never grows past Pine's request budget — re-apply the settings or reload the chart each morning.")
+string gxChainRoot = input.string("QQQ", "Chain root", group = G_CHAIN, inline = "c1", tooltip = "OPRA root of the chain to scan. QQQ for MNQ/NQ, SPY or SPXW for MES/ES. Blank = the chart's own ticker (only works on an optionable stock/ETF chart).")
+bool   gxUseProxy  = input.bool(true, "Scale via", group = G_CHAIN, inline = "c1b", tooltip = "ON when the chart is not the chain's underlying (MNQ chart, QQQ chain): every level is scaled by chart close ÷ underlying close, costing one extra request. OFF on a QQQ / SPY chart.")
+string gxUnderSym  = input.symbol("NASDAQ:QQQ", "", group = G_CHAIN, inline = "c1b")
+string gxExpiry    = input.string("", "Expiry YYMMDD", group = G_CHAIN, inline = "c2", tooltip = "Blank = the next listed daily: today until the 16:00 ET close, then the next weekday (so Sunday-night and post-close charts scan Monday / tomorrow). Type e.g. 260918 to pin a weekly or monthly. Exchange holidays are not known to the script — type the expiry on those.")
+float  gxStep      = input.float(1.0, "Strike step", group = G_CHAIN, inline = "c2", minval = 0.5, step = 0.5, tooltip = "Spacing between scanned strikes. QQQ / SPY = 1, SPX = 5. Use 2 or 5 on QQQ to cover a wider range with the same request budget.")
+int    gxStrikes   = input.int(6, "Strikes each side", group = G_CHAIN, inline = "c3", minval = 1, maxval = 12, tooltip = "Each strike costs 2 requests (call + put). Pine allows 40 unique requests per script, 64 on Ultimate. This engine already uses 9 (+1 when Underlying is set), so 6 each side (13 strikes = 26) is the safe default; 7 is the max on a 40-request plan.")
+float  gxCenterIn  = input.float(0.0, "Centre strike (0 = ATM)", group = G_CHAIN, inline = "c3", step = 0.5, tooltip = "Override the scan centre in underlying units. Useful when price has run away from the strikes locked at load, or to scan around a known magnet.")
+string gxStrikeFmt = input.string("Decimal (709.0)", "Strike format", group = G_CHAIN, inline = "c4", options = ["Decimal (709.0)", "OCC (00709000)"], tooltip = "How the strike is written in the OPRA ticker. TradingView's own symbol builder uses the decimal form (verified 2026-09); OCC is the 8-digit padded fallback.")
+float  gxIV        = input.float(0.0, "IV % for gamma (0 = realised)", group = G_CHAIN, inline = "c5", minval = 0, step = 5, tooltip = "Flat implied vol used in the Black-Scholes gamma that weights each strike's volume when locating the volume-based flip. Best: type the ATM IV from the chain. 0 = annualised realised vol of the last 60 chart bars. Irrelevant when the flip box is filled from the gex tool.")
+bool   gxProfile   = input.bool(true, "Draw volume profile", group = G_CHAIN, inline = "c6", tooltip = "One horizontal bar per scanned strike to the right of price: call volume in the call colour, put volume in the put colour, length proportional to the largest in the scan.")
+int    gxProfLen   = input.int(30, "  • max width (bars)", group = G_CHAIN, inline = "c6", minval = 5, maxval = 200)
+int    gxProfFade  = input.int(60, "  • transparency", group = G_CHAIN, minval = 0, maxval = 95)
+
+// ---------------------------------------------------------------- styling
+color  pdCol   = input.color(#ff6d00, "PDH / PDL",   group = G_STYLE, inline = "s1")
+string pdSty   = input.string("Dashed", "", group = G_STYLE, inline = "s1", options = ["Solid","Dashed","Dotted"])
+int    pdWid   = input.int(1, "", group = G_STYLE, inline = "s1", minval = 1, maxval = 4)
+
+color  pwCol   = input.color(#ab47bc, "PWH / PWL",   group = G_STYLE, inline = "s2")
+string pwSty   = input.string("Dashed", "", group = G_STYLE, inline = "s2", options = ["Solid","Dashed","Dotted"])
+int    pwWid   = input.int(1, "", group = G_STYLE, inline = "s2", minval = 1, maxval = 4)
+
+color  eqCol   = input.color(#ff6d00, "PD Equilibrium", group = G_STYLE, inline = "s3")
+string eqSty   = input.string("Dotted", "", group = G_STYLE, inline = "s3", options = ["Solid","Dashed","Dotted"])
+int    eqWid   = input.int(1, "", group = G_STYLE, inline = "s3", minval = 1, maxval = 4)
+
+color  mdCol   = input.color(#ffffff, "Midnight open",  group = G_STYLE, inline = "s4")
+string mdSty   = input.string("Solid", "", group = G_STYLE, inline = "s4", options = ["Solid","Dashed","Dotted"])
+int    mdWid   = input.int(1, "", group = G_STYLE, inline = "s4", minval = 1, maxval = 4)
+
+color  noCol   = input.color(#00e676, "NY 09:30 open",  group = G_STYLE, inline = "s5")
+string noSty   = input.string("Solid", "", group = G_STYLE, inline = "s5", options = ["Solid","Dashed","Dotted"])
+int    noWid   = input.int(2, "", group = G_STYLE, inline = "s5", minval = 1, maxval = 4)
+
+color  wkCol   = input.color(#ce93d8, "Weekly open",    group = G_STYLE, inline = "s6")
+string wkSty   = input.string("Solid", "", group = G_STYLE, inline = "s6", options = ["Solid","Dashed","Dotted"])
+int    wkWid   = input.int(1, "", group = G_STYLE, inline = "s6", minval = 1, maxval = 4)
+
+color  onCol   = input.color(#78909c, "Overnight H / L", group = G_STYLE, inline = "s7")
+string onSty   = input.string("Dashed", "", group = G_STYLE, inline = "s7", options = ["Solid","Dashed","Dotted"])
+int    onWid   = input.int(1, "", group = G_STYLE, inline = "s7", minval = 1, maxval = 4)
+
+color  ibCol   = input.color(#29b6f6, "Initial balance", group = G_STYLE, inline = "s8")
+string ibSty   = input.string("Dotted", "", group = G_STYLE, inline = "s8", options = ["Solid","Dashed","Dotted"])
+int    ibWid   = input.int(1, "", group = G_STYLE, inline = "s8", minval = 1, maxval = 4)
+
+color  asCol   = input.color(#9c27b0, "Asia",   group = G_STYLE, inline = "s9")
+string asSty   = input.string("Dotted", "live", group = G_STYLE, inline = "s9", options = ["Solid","Dashed","Dotted"])
+string asPSty  = input.string("Solid", "prev",  group = G_STYLE, inline = "s9", options = ["Solid","Dashed","Dotted"])
+int    asWid   = input.int(2, "", group = G_STYLE, inline = "s9", minval = 1, maxval = 4)
+
+color  loCol   = input.color(#ff9800, "London", group = G_STYLE, inline = "s10")
+string loSty   = input.string("Dotted", "live", group = G_STYLE, inline = "s10", options = ["Solid","Dashed","Dotted"])
+string loPSty  = input.string("Solid", "prev",  group = G_STYLE, inline = "s10", options = ["Solid","Dashed","Dotted"])
+int    loWid   = input.int(2, "", group = G_STYLE, inline = "s10", minval = 1, maxval = 4)
+
+color  nyCol   = input.color(#089981, "New York", group = G_STYLE, inline = "s11")
+string nySty   = input.string("Dotted", "live", group = G_STYLE, inline = "s11", options = ["Solid","Dashed","Dotted"])
+string nyPSty  = input.string("Solid", "prev",  group = G_STYLE, inline = "s11", options = ["Solid","Dashed","Dotted"])
+int    nyWid   = input.int(2, "", group = G_STYLE, inline = "s11", minval = 1, maxval = 4)
+
+string midSty  = input.string("Dotted", "Session EQ midpoints", group = G_STYLE, inline = "s12", options = ["Solid","Dashed","Dotted"])
+int    midWid  = input.int(1, "", group = G_STYLE, inline = "s12", minval = 1, maxval = 4)
+int    midFade = input.int(55, "fade", group = G_STYLE, inline = "s12", minval = 0, maxval = 90)
+
+color  rnCol   = input.color(#9e9e9e, "Round numbers", group = G_STYLE, inline = "s13")
+string rnSty   = input.string("Dotted", "", group = G_STYLE, inline = "s13", options = ["Solid","Dashed","Dotted"])
+int    rnWid   = input.int(1, "", group = G_STYLE, inline = "s13", minval = 1, maxval = 4)
+
+color  gxFlipCol = input.color(#ffd600, "Gamma flip / zero", group = G_STYLE, inline = "s14")
+string gxFlipSty = input.string("Solid", "", group = G_STYLE, inline = "s14", options = ["Solid","Dashed","Dotted"])
+int    gxFlipWid = input.int(2, "", group = G_STYLE, inline = "s14", minval = 1, maxval = 4)
+
+color  gxCallCol = input.color(#ef5350, "Call walls", group = G_STYLE, inline = "s15")
+string gxCallSty = input.string("Solid", "", group = G_STYLE, inline = "s15", options = ["Solid","Dashed","Dotted"])
+int    gxCallWid = input.int(2, "", group = G_STYLE, inline = "s15", minval = 1, maxval = 4)
+
+color  gxPutCol  = input.color(#66bb6a, "Put walls", group = G_STYLE, inline = "s16")
+string gxPutSty  = input.string("Solid", "", group = G_STYLE, inline = "s16", options = ["Solid","Dashed","Dotted"])
+int    gxPutWid  = input.int(2, "", group = G_STYLE, inline = "s16", minval = 1, maxval = 4)
+
+color  gxCustCol = input.color(#ba68c8, "Gamma custom", group = G_STYLE, inline = "s17")
+string gxCustSty = input.string("Dashed", "", group = G_STYLE, inline = "s17", options = ["Solid","Dashed","Dotted"])
+int    gxCustWid = input.int(1, "", group = G_STYLE, inline = "s17", minval = 1, maxval = 4)
+
+bool   extendLevels = input.bool(true, "Extend all level lines right", group = G_STYLE)
+int    lvlFade      = input.int(20, "Global line transparency", group = G_STYLE, minval = 0, maxval = 90, tooltip = "0 = solid, 90 = nearly invisible. Applies on top of each line's own colour.")
+bool   nearOnly     = input.bool(true, "Hide levels far from price", group = G_STYLE, tooltip = "A single stale level sitting 1000 points away forces TradingView autoscale to fit it, which squashes the candles into a ribbon and makes every label look detached from its bar. This hides anything outside the range below so the chart scales to price.")
+float  maxDistPct   = input.float(1.5, "  • Max distance from price (%)", group = G_STYLE, minval = 0.1, maxval = 20, step = 0.1)
+bool   debugScale   = input.bool(false, "DEBUG: plot close", group = G_STYLE, tooltip = "Plots this indicator's own close. If that line does NOT sit exactly on the candles, the indicator is rendering on a different price scale — a chart setting, not the script. If it does sit on them, the scale is fine.")
+
+// ---------------------------------------------------------------- labels
+bool   levelLabels = input.bool(true,  "Show level labels",        group = G_LABEL)
+bool   poolLabels  = input.bool(true,  "Show pool labels",         group = G_LABEL)
+string lvlSizeIn   = input.string("Normal", "Level label size",     group = G_LABEL, options = ["Tiny","Small","Normal","Large","Huge"], tooltip = "Size of the BSL / SSL / PDH / open / session tags on the right of each line.")
+string evtSizeIn   = input.string("Small",  "Event label size",     group = G_LABEL, options = ["Tiny","Small","Normal","Large","Huge"], tooltip = "Size of the BOS / CHoCH / SWEEP / × tags printed on the candles.")
+int    lblBgFade   = input.int(70, "Level label background",       group = G_LABEL, minval = 0, maxval = 100, tooltip = "0 = solid block behind the text (most readable), 100 = no background at all.")
+bool   lblBold     = input.bool(true, "Full-brightness label text", group = G_LABEL, tooltip = "Ignores the global line transparency for label text so tags stay readable even with faded lines.")
+int    lblOffset   = input.int(3,  "Level label offset (bars right)", group = G_LABEL, minval = 0, maxval = 50, tooltip = "Pushes level labels clear of the last candle so they don't sit on price. 0 = pinned to the last bar.")
+float  structPad   = input.float(0.25, "Structure label pad (ATR)", group = G_LABEL, minval = 0.0, step = 0.05, tooltip = "How far BOS / CHoCH / SWEEP tags sit off the wick.")
+bool   clampSweep  = input.bool(true, "Clamp sweep × to the candle", group = G_LABEL, tooltip = "When price gaps clean through a pool the level can sit outside the candle's range, leaving the × floating in space. ON pins the mark to the wick that took the liquidity.")
+
+// ---------------------------------------------------------------- kill zones
+bool   showKZ      = input.bool(true, "Show Kill Zones",           group = G_KILL)
+string tzInput     = input.string("America/New_York", "Timezone",  group = G_KILL, options = ["America/New_York","America/Chicago","Europe/London","Asia/Tokyo"])
+
+// ---------------------------------------------------------------- signal
+float  minRR       = input.float(2.0, "Min R:R",                   group = G_SIGNAL, step = 0.1)
+bool   requireKZ   = input.bool(true, "Require Primary KZ",        group = G_SIGNAL)
+bool   requireVol  = input.bool(true, "Require Volume Spike",      group = G_SIGNAL)
+float  volMult     = input.float(1.3, "Volume Multiplier",         group = G_SIGNAL, step = 0.1)
+bool   requireDisp = input.bool(true, "Require Displacement",      group = G_SIGNAL)
+float  dispMult    = input.float(1.2, "Displacement ATR Mult",     group = G_SIGNAL, step = 0.1)
+bool   dispNeedClose= input.bool(false,"Displacement must close beyond prior bar", group = G_SIGNAL)
+int    dispLB      = input.int(5,     "Displacement Lookback",     group = G_SIGNAL, minval = 1, maxval = 20)
+bool   scoreSweep  = input.bool(true, "Score recent liquidity sweep", group = G_SIGNAL)
+int    sweepLB     = input.int(6,     "  • Sweep lookback (bars)",  group = G_SIGNAL, minval = 1, maxval = 30)
+
+// ---------------------------------------------------------------- delta
+bool   useDelta    = input.bool(true,  "Enable intrabar delta",     group = G_DELTA)
+string ltfRes      = input.timeframe("1S", "Intrabar resolution",   group = G_DELTA)
+float  deltaStrong = input.float(0.6,  "Strong delta threshold",    group = G_DELTA, minval = 0.1, maxval = 1.0, step = 0.05)
+bool   dispNeedDelta   = input.bool(false,"Displacement must agree with delta", group = G_DELTA)
+bool   structNeedDelta = input.bool(false,"Setup must agree with delta",        group = G_DELTA)
+
+// ---------------------------------------------------------------- dashboard
+bool   showDash    = input.bool(true, "Show Dashboard",             group = G_DASH)
+string dashPos     = input.string("Top Right", "Position",          group = G_DASH, options = ["Top Left","Top Center","Top Right","Middle Left","Middle Center","Middle Right","Bottom Left","Bottom Center","Bottom Right"], tooltip = "Pine tables snap to one of nine anchors — they cannot be dragged. Pick the one that keeps this panel clear of your other indicators' panels.")
+int    dashSize    = input.int(1,     "Text Size (0/1/2)",           group = G_DASH, minval = 0, maxval = 2)
+bool   showHdrs    = input.bool(true, "Show section headers",        group = G_DASH)
+
+bool rTitle   = input.bool(true,  "Title bar",        group = G_ROWS)
+bool rPrice   = input.bool(true,  "Price",            group = G_ROWS)
+bool rVWAP    = input.bool(true,  "VWAP",             group = G_ROWS)
+bool rStruct  = input.bool(true,  "Structure",        group = G_ROWS)
+bool rCHoCH   = input.bool(false, "Last CHoCH",       group = G_ROWS)
+bool rBOS     = input.bool(false, "Last BOS",         group = G_ROWS)
+bool rHTF     = input.bool(true,  "HTF Trend (1H)",   group = G_ROWS)
+bool rTrend   = input.bool(false, "Trend (EMA)",      group = G_ROWS)
+bool rATR     = input.bool(true,  "ATR (pts)",        group = G_ROWS)
+bool rATRd    = input.bool(false, "ATR ($/ct)",       group = G_ROWS)
+bool rRSI     = input.bool(true,  "RSI (14)",         group = G_ROWS)
+bool rRSI15   = input.bool(false, "RSI 15m",          group = G_ROWS)
+bool rRSI60   = input.bool(false, "RSI 1H",           group = G_ROWS)
+bool rVol     = input.bool(true,  "Vol Ratio",        group = G_ROWS)
+bool rDisp    = input.bool(true,  "Displacement",     group = G_ROWS)
+bool rFVG     = input.bool(false, "FVG Zone",         group = G_ROWS)
+bool rOB      = input.bool(false, "OB Zone",          group = G_ROWS)
+bool rSess    = input.bool(true,  "Session",          group = G_ROWS)
+bool rLong    = input.bool(true,  "Long Score",       group = G_ROWS)
+bool rShort   = input.bool(true,  "Short Score",      group = G_ROWS)
+bool rSLTP    = input.bool(true,  "SL / TP (pts)",    group = G_ROWS)
+bool rRisk    = input.bool(false, "Risk / Trade",     group = G_ROWS)
+bool rRew     = input.bool(false, "Reward / Trade",   group = G_ROWS)
+bool rBSL     = input.bool(true,  "Next BSL ↑",       group = G_ROWS)
+bool rSSL     = input.bool(true,  "Next SSL ↓",       group = G_ROWS)
+bool rDraw    = input.bool(true,  "Draw on liquidity",group = G_ROWS)
+bool rPools   = input.bool(false, "Pool counts",      group = G_ROWS)
+bool rSweep   = input.bool(true,  "Last sweep",       group = G_ROWS)
+bool rGxReg   = input.bool(true,  "Gamma regime",     group = G_ROWS)
+bool rGxFlip  = input.bool(true,  "Gamma flip",       group = G_ROWS)
+bool rGxUp    = input.bool(true,  "Gamma wall ↑",     group = G_ROWS)
+bool rGxDn    = input.bool(true,  "Gamma wall ↓",     group = G_ROWS)
+bool rGxGate  = input.bool(true,  "Gamma gate",       group = G_ROWS)
+bool rChain   = input.bool(true,  "Chain status",     group = G_ROWS)
+bool rChainRg = input.bool(true,  "Chain scan range", group = G_ROWS)
+bool rChainOI = input.bool(true,  "Chain call / put volume", group = G_ROWS)
+bool rChainRq = input.bool(false, "Chain requests used", group = G_ROWS)
+bool rPD      = input.bool(true,  "PDH / PDL",        group = G_ROWS)
+bool rPW      = input.bool(false, "PWH / PWL",        group = G_ROWS)
+bool rPdEQ    = input.bool(false, "PD Equilibrium",   group = G_ROWS)
+bool rMid     = input.bool(true,  "Midnight Open",    group = G_ROWS)
+bool rNYO     = input.bool(false, "NY Open 09:30",    group = G_ROWS)
+bool rON      = input.bool(false, "Overnight H/L",    group = G_ROWS)
+bool rIB      = input.bool(false, "Init Balance H/L", group = G_ROWS)
+bool rPAsia   = input.bool(true,  "Prev Asia H/L",    group = G_ROWS)
+bool rPLon    = input.bool(true,  "Prev London H/L",  group = G_ROWS)
+bool rPNY     = input.bool(false, "Prev NY H/L",      group = G_ROWS)
+bool rDelta   = input.bool(true,  "Delta",            group = G_ROWS)
+bool rDeltaP  = input.bool(true,  "Delta %",          group = G_ROWS)
+bool rBSVol   = input.bool(false, "Buy / Sell Vol",   group = G_ROWS)
+
+// ============================================================================
+//  HELPERS
+// ============================================================================
+f_style(string s) => s == "Solid" ? line.style_solid : s == "Dotted" ? line.style_dotted : line.style_dashed
+f_lsize(string s) => s == "Huge" ? size.huge : s == "Large" ? size.large : s == "Normal" ? size.normal : s == "Small" ? size.small : size.tiny
+string lvlSize = f_lsize(lvlSizeIn)
+string evtSize = f_lsize(evtSizeIn)
+f_txt(color c) => lblBold ? color.new(c, 0) : c
+f_fade(color c) => color.new(c, lvlFade)
+// True when a level is close enough to price to be worth drawing. Distant
+// levels are the thing that blows out the autoscale and compresses the candles.
+f_near(float p) => not nearOnly or na(p) or (math.abs(p - close) / close * 100 <= maxDistPct)
+f_pad2(int n) => (n < 10 ? "0" : "") + str.tostring(n)
+f_oi(float v) => na(v) ? "—" : v >= 1000000 ? str.tostring(v / 1000000, "#.##") + "M" : v >= 1000 ? str.tostring(v / 1000, "#.#") + "K" : str.tostring(v, "#")
+
+// ============================================================================
+//  CORE INDICATORS
+// ============================================================================
+float atrVal  = ta.atr(14)
+float rsiVal  = ta.rsi(close, 14)
+float emaFast = ta.ema(close, 21)
+float emaSlow = ta.ema(close, 50)
+float ema200  = ta.ema(close, 200)
+float volEma  = ta.ema(volume, 20)
+float vwapVal = ta.vwap(hlc3)
+// Annualised realised vol of the chart's own bars — the fallback IV for the
+// GEX gamma weighting when no IV is typed in. Assumes a 6.5h × 252 trading
+// year, which is right for the QQQ chain regardless of what the chart is.
+float hvRaw   = ta.stdev(math.log(close / close[1]), 60) * math.sqrt(252.0 * 6.5 * 3600.0 / timeframe.in_seconds())
+
+float rsi15    = request.security(syminfo.tickerid, "15", ta.rsi(close, 14), lookahead = barmerge.lookahead_off)
+float rsi60    = request.security(syminfo.tickerid, "60", ta.rsi(close, 14), lookahead = barmerge.lookahead_off)
+float ema21_1H = request.security(syminfo.tickerid, "60", ta.ema(close, 21), lookahead = barmerge.lookahead_off)
+float ema50_1H = request.security(syminfo.tickerid, "60", ta.ema(close, 50), lookahead = barmerge.lookahead_off)
+
+[dHigh, dLow] = request.security(syminfo.tickerid, "D", [high[1], low[1]], lookahead = barmerge.lookahead_on)
+[wHigh, wLow] = request.security(syminfo.tickerid, "W", [high[1], low[1]], lookahead = barmerge.lookahead_on)
+
+float pdh  = dHigh
+float pdl  = dLow
+float pwh  = wHigh
+float pwl  = wLow
+float pdEQ = (na(pdh) or na(pdl)) ? na : (pdh + pdl) / 2
+
+// ============================================================================
+//  INTRABAR DELTA
+// ============================================================================
+subBuy(float o, float c, float v)  => c >= o ? v : 0.0
+subSell(float o, float c, float v) => c <  o ? v : 0.0
+
+float barDelta   = na
+float barBuyVol  = na
+float barSellVol = na
+float barLtfVol  = na
+
+array<float> lo = request.security_lower_tf(syminfo.tickerid, ltfRes, open)
+array<float> lc = request.security_lower_tf(syminfo.tickerid, ltfRes, close)
+array<float> lv = request.security_lower_tf(syminfo.tickerid, ltfRes, volume)
+
+if useDelta
+    float bv = 0.0
+    float sv = 0.0
+    int n = array.size(lc)
+    if n > 0
+        for i = 0 to n - 1
+            float o_ = array.get(lo, i)
+            float c_ = array.get(lc, i)
+            float v_ = array.get(lv, i)
+            bv += subBuy(o_, c_, v_)
+            sv += subSell(o_, c_, v_)
+        barBuyVol  := bv
+        barSellVol := sv
+        barLtfVol  := bv + sv
+        barDelta   := bv - sv
+
+float deltaFrac = (not na(barLtfVol) and barLtfVol > 0) ? barDelta / barLtfVol : na
+bool  deltaBull = not na(deltaFrac) and deltaFrac > 0
+bool  deltaBear = not na(deltaFrac) and deltaFrac < 0
+bool  deltaStrongBull = not na(deltaFrac) and deltaFrac >=  deltaStrong
+bool  deltaStrongBear = not na(deltaFrac) and deltaFrac <= -deltaStrong
+bool  deltaAvail = not na(deltaFrac)
+
+// ============================================================================
+//  SESSIONS & TIME ANCHORS
+// ============================================================================
+bool inAsiaSess   = not na(time(timeframe.period, asiaSess, tzInput))
+bool inLondonSess = not na(time(timeframe.period, lonSess,  tzInput))
+bool inNYSess     = not na(time(timeframe.period, nySess,   tzInput))
+bool inONSess     = not na(time(timeframe.period, onSess,   tzInput))
+bool inIBSess     = not na(time(timeframe.period, ibSess,   tzInput))
+
+trackSession(bool inSess) =>
+    var float curH  = na
+    var float curL  = na
+    var int   curB  = na
+    var float prevH = na
+    var float prevL = na
+    var int   prevB = na
+    bool started = inSess and not inSess[1]
+    bool ended   = not inSess and inSess[1]
+    if started
+        curH := high
+        curL := low
+        curB := bar_index
+    else if inSess
+        curH := math.max(curH, high)
+        curL := math.min(curL, low)
+    if ended
+        prevH := curH
+        prevL := curL
+        prevB := curB
+    [curH, curL, curB, prevH, prevL, prevB, inSess]
+
+[asiaH, asiaL, asiaB, asiaPH, asiaPL, asiaPB, asiaOn] = trackSession(inAsiaSess)
+[lonH,  lonL,  lonB,  lonPH,  lonPL,  lonPB,  lonOn ] = trackSession(inLondonSess)
+[nyH,   nyL,   nyB,   nyPH,   nyPL,   nyPB,   nyOn  ] = trackSession(inNYSess)
+[onH,   onL,   onB,   onPH,   onPL,   onPB,   onOn  ] = trackSession(inONSess)
+[ibH,   ibL,   ibB,   ibPH,   ibPL,   ibPB,   ibOn  ] = trackSession(inIBSess)
+
+float onHigh   = onOn ? onH : onPH
+float onLow    = onOn ? onL : onPL
+int   onAnchor = onOn ? onB : onPB
+float ibHigh   = ibOn ? ibH : ibPH
+float ibLow    = ibOn ? ibL : ibPL
+int   ibAnchor = ibOn ? ibB : ibPB
+
+bool newWeek  = timeframe.change("W")
+bool newNYDay = dayofmonth(time, tzInput) != dayofmonth(time[1], tzInput)
+
+var int dayStartBar  = 0
+var int weekStartBar = 0
+if newNYDay
+    dayStartBar := bar_index
+if newWeek
+    weekStartBar := bar_index
+
+var float midOpenPx = na
+var int   midOpenB  = na
+if newNYDay
+    midOpenPx := open
+    midOpenB  := bar_index
+
+var float nyOpenPx = na
+var int   nyOpenB  = na
+if inNYSess and not inNYSess[1]
+    nyOpenPx := open
+    nyOpenB  := bar_index
+
+var float wkOpenPx = na
+var int   wkOpenB  = na
+if newWeek
+    wkOpenPx := open
+    wkOpenB  := bar_index
+
+// ============================================================================
+//  STRUCTURE — CHoCH & BOS
+// ============================================================================
+var float swingHighPx  = na
+var int   swingHighBar = na
+var bool  swingHighBrk = true
+var float swingLowPx   = na
+var int   swingLowBar  = na
+var bool  swingLowBrk  = true
+var int    structureBias = 0
+var string lastCHoCHType = "None"
+var string lastBOSType   = "None"
+
+float pivotHigh = ta.pivothigh(high, swingLen, swingLen)
+float pivotLow  = ta.pivotlow(low,  swingLen, swingLen)
+float pad = atrVal * structPad
+
+if not na(pivotHigh)
+    swingHighPx  := pivotHigh
+    swingHighBar := bar_index - swingLen
+    swingHighBrk := false
+    if showSwings
+        label.new(bar_index - swingLen, pivotHigh, "•", xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_down, color = color.new(bullCol, 100), textcolor = bullCol, size = size.tiny)
+if not na(pivotLow)
+    swingLowPx  := pivotLow
+    swingLowBar := bar_index - swingLen
+    swingLowBrk := false
+    if showSwings
+        label.new(bar_index - swingLen, pivotLow, "•", xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_up, color = color.new(bearCol, 100), textcolor = bearCol, size = size.tiny)
+
+string structLineStyle = f_style(structStyle)
+string structLineExt   = structExtend ? extend.right : extend.none
+
+bool brokeHigh = not na(swingHighPx) and not swingHighBrk and close > swingHighPx
+if brokeHigh
+    swingHighBrk := true
+    bool isBOS = structureBias >= 0
+    string txt = isBOS ? "BOS" : "CHoCH+"
+    if isBOS
+        lastBOSType := "Bullish BOS"
+    else
+        lastCHoCHType := "Bullish CHoCH"
+    structureBias := 1
+    if (isBOS and showBOS) or (not isBOS and showCHoCH)
+        label.new(bar_index, high + pad, txt, xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_down, color = color.new(bullCol, isBOS ? 50 : 15), textcolor = color.white, size = evtSize)
+        if showBrkLine
+            line.new(swingHighBar, swingHighPx, bar_index, swingHighPx, color = color.new(bullCol, 40), style = structLineStyle, extend = structLineExt, width = structWidth)
+
+bool brokeLow = not na(swingLowPx) and not swingLowBrk and close < swingLowPx
+if brokeLow
+    swingLowBrk := true
+    bool isBOS = structureBias <= 0
+    string txt = isBOS ? "BOS" : "CHoCH-"
+    if isBOS
+        lastBOSType := "Bearish BOS"
+    else
+        lastCHoCHType := "Bearish CHoCH"
+    structureBias := -1
+    if (isBOS and showBOS) or (not isBOS and showCHoCH)
+        label.new(bar_index, low - pad, txt, xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_up, color = color.new(bearCol, isBOS ? 50 : 15), textcolor = color.white, size = evtSize)
+        if showBrkLine
+            line.new(swingLowBar, swingLowPx, bar_index, swingLowPx, color = color.new(bearCol, 40), style = structLineStyle, extend = structLineExt, width = structWidth)
+
+// ============================================================================
+//  FAIR VALUE GAPS
+// ============================================================================
+var array<box>  fvgBoxes  = array.new<box>()
+var array<bool> fvgIsBull = array.new<bool>()
+
+bool bullFVG = low > high[2] and (low - high[2]) > atrVal * fvgMinSize
+bool bearFVG = high < low[2] and (low[2] - high) > atrVal * fvgMinSize
+
+var float nearBullTop = na
+var float nearBullBot = na
+var float nearBearTop = na
+var float nearBearBot = na
+
+if showFVG
+    if bullFVG
+        array.push(fvgBoxes,  box.new(bar_index - 1, high[2], bar_index, low, bgcolor = color.new(fvgBullCol, 85), border_color = color.new(fvgBullCol, 60), extend = extend.right))
+        array.push(fvgIsBull, true)
+    if bearFVG
+        array.push(fvgBoxes,  box.new(bar_index - 1, high, bar_index, low[2], bgcolor = color.new(fvgBearCol, 85), border_color = color.new(fvgBearCol, 60), extend = extend.right))
+        array.push(fvgIsBull, false)
+
+nearBullTop := na
+nearBullBot := na
+nearBearTop := na
+nearBearBot := na
+
+int fvgCount = array.size(fvgBoxes)
+if fvgCount > 0
+    for i = fvgCount - 1 to 0
+        box  bx     = array.get(fvgBoxes,  i)
+        bool isBull = array.get(fvgIsBull, i)
+        float bxTop = box.get_top(bx)
+        float bxBot = box.get_bottom(bx)
+        bool  mitig = low <= bxTop and high >= bxBot
+        if bar_index - box.get_left(bx) > fvgMaxAge or mitig
+            box.delete(bx)
+            array.remove(fvgBoxes,  i)
+            array.remove(fvgIsBull, i)
+        else
+            if isBull and (na(nearBullTop) or bxTop > nearBullTop)
+                nearBullTop := bxTop
+                nearBullBot := bxBot
+            if not isBull and (na(nearBearBot) or bxBot < nearBearBot)
+                nearBearTop := bxTop
+                nearBearBot := bxBot
+
+// ============================================================================
+//  ORDER BLOCKS
+// ============================================================================
+var array<box>  obBoxes  = array.new<box>()
+var array<bool> obIsBull = array.new<bool>()
+
+bool bigBullMove = close > open and (close - open) > atrVal * 1.5
+bool bigBearMove = close < open and (open - close) > atrVal * 1.5
+bool priorBear   = close[1] < open[1]
+bool priorBull   = close[1] > open[1]
+
+if showOB
+    if bigBullMove and priorBear
+        array.push(obBoxes,  box.new(bar_index - 1, close[1], bar_index, open[1], bgcolor = color.new(obBullCol, 78), border_color = color.new(obBullCol, 25), border_width = 1, extend = extend.right))
+        array.push(obIsBull, true)
+    if bigBearMove and priorBull
+        array.push(obBoxes,  box.new(bar_index - 1, open[1], bar_index, close[1], bgcolor = color.new(obBearCol, 78), border_color = color.new(obBearCol, 25), border_width = 1, extend = extend.right))
+        array.push(obIsBull, false)
+
+var float nearBullOBTop = na
+var float nearBullOBBot = na
+var float nearBearOBTop = na
+var float nearBearOBBot = na
+
+nearBullOBTop := na
+nearBullOBBot := na
+nearBearOBTop := na
+nearBearOBBot := na
+
+int obCount = array.size(obBoxes)
+if obCount > 0
+    for i = obCount - 1 to 0
+        box  bx     = array.get(obBoxes,  i)
+        bool isBull = array.get(obIsBull, i)
+        float bxTop = box.get_top(bx)
+        float bxBot = box.get_bottom(bx)
+        bool  mitig = isBull ? close < bxBot : close > bxTop
+        if bar_index - box.get_left(bx) > obMaxAge or mitig
+            box.delete(bx)
+            array.remove(obBoxes,  i)
+            array.remove(obIsBull, i)
+        else
+            if isBull and (na(nearBullOBTop) or bxTop > nearBullOBTop)
+                nearBullOBTop := bxTop
+                nearBullOBBot := bxBot
+            if not isBull and (na(nearBearOBBot) or bxBot < nearBearOBBot)
+                nearBearOBTop := bxTop
+                nearBearOBBot := bxBot
+
+// ============================================================================
+//  LIQUIDITY / LIQUIDATION POOLS
+// ============================================================================
+var array<float> poolPx  = array.new<float>()
+var array<int>   poolBar = array.new<int>()
+var array<bool>  poolBuy = array.new<bool>()
+var array<bool>  poolEq  = array.new<bool>()
+var array<line>  poolLn  = array.new<line>()
+var array<label> poolLb  = array.new<label>()
+
+var float nearBSL   = na
+var float nearSSL   = na
+var int   bslCount  = 0
+var int   sslCount  = 0
+var bool  sweptBSL  = false
+var bool  sweptSSL  = false
+var string lastSweep = "None"
+var int   lastSweepBSLBar = -10000
+var int   lastSweepSSLBar = -10000
+
+nearBSL  := na
+nearSSL  := na
+bslCount := 0
+sslCount := 0
+sweptBSL := false
+sweptSSL := false
+
+int pn = array.size(poolPx)
+if pn > 0
+    for i = pn - 1 to 0
+        float px    = array.get(poolPx,  i)
+        bool  isBuy = array.get(poolBuy, i)
+        bool  isEq  = array.get(poolEq,  i)
+        line  ln    = array.get(poolLn,  i)
+        label lb    = array.get(poolLb,  i)
+        bool  taken = isBuy ? high >= px : low <= px
+        bool  aged  = bar_index - array.get(poolBar, i) > poolMaxAge
+        // A pool price has walked far away from current price: out of play, and
+        // it would otherwise stretch the chart's autoscale. Drop it silently.
+        bool  far   = not f_near(px)
+        if taken or aged or far or not showPools
+            if taken and showPools
+                if isBuy
+                    sweptBSL := true
+                    lastSweepBSLBar := bar_index
+                else
+                    sweptSSL := true
+                    lastSweepSSLBar := bar_index
+                lastSweep := (isEq ? (isBuy ? "EQH" : "EQL") : (isBuy ? "BSL" : "SSL")) + " @ " + str.tostring(px, format.mintick)
+                if showSweepX
+                    // If price gapped clean through the level the pool price can
+                    // sit outside this candle's range — clamp so the × stays on
+                    // the wick that actually took the liquidity.
+                    float xPx = clampSweep ? math.max(low, math.min(high, px)) : px
+                    label.new(bar_index, xPx, "×", xloc = xloc.bar_index, yloc = yloc.price, style = isBuy ? label.style_label_down : label.style_label_up, color = color.new(isBuy ? bearCol : bullCol, 15), textcolor = color.white, size = evtSize, tooltip = "Liquidity taken: " + lastSweep)
+            line.delete(ln)
+            if not na(lb)
+                label.delete(lb)
+            array.remove(poolPx,  i)
+            array.remove(poolBar, i)
+            array.remove(poolBuy, i)
+            array.remove(poolEq,  i)
+            array.remove(poolLn,  i)
+            array.remove(poolLb,  i)
+        else
+            color pc = isBuy ? bslCol : sslCol
+            line.set_xy1(ln, array.get(poolBar, i), px)
+            line.set_xy2(ln, bar_index + lblOffset, px)
+            line.set_color(ln, f_fade(pc))
+            line.set_width(ln, isEq ? eqWidth : (isBuy ? bslWidth : sslWidth))
+            line.set_style(ln, isEq ? f_style(eqStyle) : f_style(isBuy ? bslStyle : sslStyle))
+            line.set_extend(ln, extendLevels ? extend.right : extend.none)
+            if not na(lb)
+                label.set_xy(lb, bar_index + lblOffset, px)
+                label.set_text(lb, isEq ? (isBuy ? "EQH" : "EQL") : (isBuy ? "BSL" : "SSL"))
+                label.set_textcolor(lb, pc)
+                label.set_color(lb, color.new(pc, lblBgFade))
+                label.set_textcolor(lb, f_txt(pc))
+                label.set_size(lb, lvlSize)
+            if isBuy
+                bslCount += 1
+                if px > close and (na(nearBSL) or px < nearBSL)
+                    nearBSL := px
+            else
+                sslCount += 1
+                if px < close and (na(nearSSL) or px > nearSSL)
+                    nearSSL := px
+
+float pvHi = ta.pivothigh(high, poolLen, poolLen)
+float pvLo = ta.pivotlow(low,  poolLen, poolLen)
+float eqDist = atrVal * eqTol
+
+f_addPool(float px, int b, bool isBuy, float tol) =>
+    bool merged = false
+    int m = array.size(poolPx)
+    if m > 0
+        for j = 0 to m - 1
+            if not merged and array.get(poolBuy, j) == isBuy and math.abs(array.get(poolPx, j) - px) <= tol
+                array.set(poolEq, j, true)
+                array.set(poolPx, j, isBuy ? math.max(array.get(poolPx, j), px) : math.min(array.get(poolPx, j), px))
+                merged := true
+    if not merged
+        color c = isBuy ? bslCol : sslCol
+        array.push(poolPx,  px)
+        array.push(poolBar, b)
+        array.push(poolBuy, isBuy)
+        array.push(poolEq,  false)
+        array.push(poolLn,  line.new(b, px, bar_index, px, color = f_fade(c), style = f_style(isBuy ? bslStyle : sslStyle), width = isBuy ? bslWidth : sslWidth))
+        label nlb = na
+        if poolLabels
+            nlb := label.new(bar_index + lblOffset, px, isBuy ? "BSL" : "SSL", xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_left, color = color.new(c, lblBgFade), textcolor = f_txt(c), size = lvlSize)
+        array.push(poolLb, nlb)
+    merged
+
+if showPools
+    if not na(pvHi) and f_near(pvHi)
+        f_addPool(pvHi, bar_index - poolLen, true, eqDist)
+    if not na(pvLo) and f_near(pvLo)
+        f_addPool(pvLo, bar_index - poolLen, false, eqDist)
+
+if array.size(poolPx) > maxPools * 2
+    line.delete(array.get(poolLn, 0))
+    label lb0 = array.get(poolLb, 0)
+    if not na(lb0)
+        label.delete(lb0)
+    array.remove(poolPx,  0)
+    array.remove(poolBar, 0)
+    array.remove(poolBuy, 0)
+    array.remove(poolEq,  0)
+    array.remove(poolLn,  0)
+    array.remove(poolLb,  0)
+
+bool recentSweepUp   = bar_index - lastSweepBSLBar <= sweepLB
+bool recentSweepDown = bar_index - lastSweepSSLBar <= sweepLB
+
+// ============================================================================
+//  OPTION CHAIN SCAN
+//  Reads TradingView's OPRA feed contract by contract: two request.security()
+//  calls per strike (call + put) for the day's volume. Open interest is not
+//  served to Pine — the "_OI" companion symbol resolves for futures, not
+//  options (probed 2026-09) — so OI levels come from the Python gex tool via
+//  the manual boxes. Everything here is computed in underlying units (QQQ
+//  dollars) and scaled to the chart at the end, so an MNQ chart can run off
+//  the QQQ chain.
+//
+//  Scan geometry (centre strike, expiry) is locked on the first last-bar
+//  evaluation. Pine counts unique requests over the whole run, so letting the
+//  centre drift with price would eventually breach the 40-call limit.
+// ============================================================================
+string cxRoot   = gxChainRoot == "" ? syminfo.ticker : gxChainRoot
+// Next listed daily expiry: today until the 16:00 ET close, then the next
+// weekday. A 0DTE contract is worthless to scan after it has expired.
+int    cxDayMs  = 24 * 60 * 60 * 1000
+int    cxT0     = time + (hour(time, "America/New_York") >= 16 ? cxDayMs : 0)
+int    cxDow    = dayofweek(cxT0, "America/New_York")
+int    cxT1     = cxT0 + (cxDow == dayofweek.saturday ? 2 * cxDayMs : cxDow == dayofweek.sunday ? cxDayMs : 0)
+string cxTodayS = f_pad2(year(cxT1, "America/New_York") % 100) + f_pad2(month(cxT1, "America/New_York")) + f_pad2(dayofmonth(cxT1, "America/New_York"))
+bool   cxProxy  = gxUseProxy
+
+// Underlying close in the chain's own units; 1 request when a proxy is set.
+float cxUnder = close
+if cxProxy
+    cxUnder := request.security(gxUnderSym, timeframe.period, close, ignore_invalid_symbol = true)
+float cxRatio = (cxProxy and not na(cxUnder) and cxUnder > 0) ? close / cxUnder : 1.0
+
+f_strikeTxt(float k) =>
+    gxStrikeFmt == "OCC (00709000)" ? str.tostring(math.round(k * 1000), "00000000") : str.tostring(k, "0.0#")
+f_optSym(float k, bool isCall, string exp) =>
+    "OPRA:" + cxRoot + exp + (isCall ? "C" : "P") + f_strikeTxt(k)
+
+var float  cxCenter  = na
+var string cxExp     = ""
+var array<float> cxK  = array.new<float>()   // strike (underlying units)
+var array<float> cxCO = array.new<float>()   // call OI / volume
+var array<float> cxPO = array.new<float>()   // put  OI / volume
+var array<box>   cxBx = array.new<box>()
+
+var float autoFlip  = na    // chart units
+var float autoCw1   = na
+var float autoCw2   = na
+var float autoPw1   = na
+var float autoPw2   = na
+var float autoCw1OI = na
+var float autoCw2OI = na
+var float autoPw1OI = na
+var float autoPw2OI = na
+var float cxTotCO   = na
+var float cxTotPO   = na
+var float cxMaxOI   = na
+var int   cxReq     = 0
+var bool  cxHasData = false
+var bool  cxStale   = false
+
+if gxAuto and barstate.islast
+    // --- lock geometry once ---
+    if cxExp == ""
+        cxExp := gxExpiry != "" ? gxExpiry : cxTodayS
+    if gxCenterIn > 0
+        cxCenter := gxCenterIn
+    else if na(cxCenter) and not na(cxUnder)
+        cxCenter := math.round(cxUnder / gxStep) * gxStep
+    cxStale := gxExpiry == "" and cxExp != cxTodayS
+
+    array.clear(cxK)
+    array.clear(cxCO)
+    array.clear(cxPO)
+    cxReq := 0
+
+    if not na(cxCenter)
+        for i = -gxStrikes to gxStrikes
+            float k = cxCenter + i * gxStep
+            string cSym = f_optSym(k, true,  cxExp)
+            string pSym = f_optSym(k, false, cxExp)
+            float co = request.security(cSym, "D", volume, ignore_invalid_symbol = true)
+            float po = request.security(pSym, "D", volume, ignore_invalid_symbol = true)
+            cxReq += 2
+            array.push(cxK,  k)
+            array.push(cxCO, co)
+            array.push(cxPO, po)
+
+    // --- walls: two largest call OI and two largest put OI strikes ---
+    int   n    = array.size(cxK)
+    float c1  = na
+    float c2  = na
+    float p1  = na
+    float p2  = na
+    float c1v = 0.0
+    float c2v = 0.0
+    float p1v = 0.0
+    float p2v = 0.0
+    float totC  = 0.0
+    float totP  = 0.0
+    float maxOI = 0.0
+    if n > 0
+        for j = 0 to n - 1
+            float k  = array.get(cxK,  j)
+            float co = nz(array.get(cxCO, j))
+            float po = nz(array.get(cxPO, j))
+            totC  += co
+            totP  += po
+            maxOI := math.max(maxOI, co, po)
+            if co > c1v
+                c2 := c1
+                c2v := c1v
+                c1 := k
+                c1v := co
+            else if co > c2v
+                c2 := k
+                c2v := co
+            if po > p1v
+                p2 := p1
+                p2v := p1v
+                p1 := k
+                p1v := po
+            else if po > p2v
+                p2 := k
+                p2v := po
+    cxTotCO   := totC
+    cxTotPO   := totP
+    cxMaxOI   := maxOI
+    cxHasData := totC + totP > 0
+
+    // --- flip: spot at which net dealer GEX changes sign ---
+    // Dealer book assumed long the calls customers sold and short the puts
+    // they bought: call OI contributes +gamma, put OI −gamma. Total GEX is
+    // evaluated with each scanned strike as the hypothetical spot and the
+    // negative→positive crossing nearest current price is the flip.
+    float flipU = na
+    if cxHasData and n > 1
+        int   yy = math.round(str.tonumber(str.substring(cxExp, 0, 2)))
+        int   mm = math.round(str.tonumber(str.substring(cxExp, 2, 4)))
+        int   dd = math.round(str.tonumber(str.substring(cxExp, 4, 6)))
+        int   expTs = timestamp("America/New_York", 2000 + yy, mm, dd, 16, 0)
+        float T   = math.max(expTs - time, 15 * 60 * 1000) / (365.0 * 24 * 3600 * 1000)
+        float sig = gxIV > 0 ? gxIV / 100 : (na(hvRaw) or hvRaw <= 0 ? 0.25 : hvRaw)
+        float sqT = sig * math.sqrt(T)
+        float prevG = na
+        float prevS = na
+        float bestDist = na
+        for j = 0 to n - 1
+            float s = array.get(cxK, j)
+            float g = 0.0
+            for m = 0 to n - 1
+                float k  = array.get(cxK, m)
+                float d1 = (math.log(s / k) + 0.5 * sig * sig * T) / sqT
+                float gamma = math.exp(-0.5 * d1 * d1) / math.sqrt(2 * math.pi) / (s * sqT)
+                g += (nz(array.get(cxCO, m)) - nz(array.get(cxPO, m))) * gamma * s * s * 0.01 * 100
+            if not na(prevG) and prevG < 0 and g >= 0
+                float x = g == prevG ? s : prevS + (s - prevS) * (0 - prevG) / (g - prevG)
+                float dist = math.abs(x - cxUnder)
+                if na(bestDist) or dist < bestDist
+                    bestDist := dist
+                    flipU := x
+            prevG := g
+            prevS := s
+
+    // --- to chart units ---
+    autoFlip  := na(flipU) ? na : flipU * cxRatio
+    autoCw1   := na(c1) ? na : c1 * cxRatio
+    autoCw2   := na(c2) ? na : c2 * cxRatio
+    autoPw1   := na(p1) ? na : p1 * cxRatio
+    autoPw2   := na(p2) ? na : p2 * cxRatio
+    autoCw1OI := c1v
+    autoCw2OI := c2v
+    autoPw1OI := p1v
+    autoPw2OI := p2v
+
+    // --- OI profile ---
+    if array.size(cxBx) > 0
+        for j = array.size(cxBx) - 1 to 0
+            box.delete(array.get(cxBx, j))
+            array.remove(cxBx, j)
+    if gxProfile and cxHasData and maxOI > 0
+        int   x0 = bar_index + lblOffset + 1
+        float hh = gxStep * cxRatio * 0.35
+        for j = 0 to n - 1
+            float pxC = array.get(cxK, j) * cxRatio
+            if f_near(pxC)
+                float co = nz(array.get(cxCO, j))
+                float po = nz(array.get(cxPO, j))
+                int lc_ = math.round(co / maxOI * gxProfLen)
+                int lp_ = math.round(po / maxOI * gxProfLen)
+                if lc_ > 0
+                    array.push(cxBx, box.new(x0, pxC + hh, x0 + lc_, pxC, xloc = xloc.bar_index, bgcolor = color.new(gxCallCol, gxProfFade), border_color = color.new(gxCallCol, 100), text = f_oi(co), text_size = size.tiny, text_color = color.new(gxCallCol, 0), text_halign = text.align_right))
+                if lp_ > 0
+                    array.push(cxBx, box.new(x0, pxC, x0 + lp_, pxC - hh, xloc = xloc.bar_index, bgcolor = color.new(gxPutCol, gxProfFade), border_color = color.new(gxPutCol, 100), text = f_oi(po), text_size = size.tiny, text_color = color.new(gxPutCol, 0), text_halign = text.align_right))
+
+// Effective levels. A manual box that is on and non-zero wins — those are
+// the OI-based numbers from `python -m src.app gex`, entered in chain units
+// and scaled here. Any slot left at 0 is filled by the live volume scan.
+bool  cxLive  = gxAuto and cxHasData
+float gxManK  = gxManUnder ? cxRatio : 1.0
+f_pick(bool manOn, float manPx, float autoPx) =>
+    manOn and manPx > 0 ? manPx * gxManK : cxLive ? autoPx : na
+f_isMan(bool manOn, float manPx) => manOn and manPx > 0
+
+float gxFlipE = f_pick(gxFlipOn, gxFlipPx, autoFlip)
+float gxCw1E  = f_pick(gxCw1On,  gxCw1Px,  autoCw1)
+float gxCw2E  = f_pick(gxCw2On,  gxCw2Px,  autoCw2)
+float gxPw1E  = f_pick(gxPw1On,  gxPw1Px,  autoPw1)
+float gxPw2E  = f_pick(gxPw2On,  gxPw2Px,  autoPw2)
+float gxZeroE = gxZeroOn and gxZeroPx > 0 ? gxZeroPx * gxManK : na
+float gxC1E   = gxC1On   and gxC1Px   > 0 ? gxC1Px   * gxManK : na
+float gxC2E   = gxC2On   and gxC2Px   > 0 ? gxC2Px   * gxManK : na
+bool  gxFlipOnE = not na(gxFlipE) and gxFlipE > 0
+bool  gxCw1OnE  = not na(gxCw1E)  and gxCw1E  > 0
+bool  gxCw2OnE  = not na(gxCw2E)  and gxCw2E  > 0
+bool  gxPw1OnE  = not na(gxPw1E)  and gxPw1E  > 0
+bool  gxPw2OnE  = not na(gxPw2E)  and gxPw2E  > 0
+
+// Label suffix says where the level came from: OI (tool) or today's volume.
+f_src(bool isMan, float vol) => isMan ? " OI" : " vol " + f_oi(vol)
+string cw1Nm = "CALL WALL"   + (gxCw1OnE ? f_src(f_isMan(gxCw1On, gxCw1Px), autoCw1OI) : "")
+string cw2Nm = "CALL WALL 2" + (gxCw2OnE ? f_src(f_isMan(gxCw2On, gxCw2Px), autoCw2OI) : "")
+string pw1Nm = "PUT WALL"    + (gxPw1OnE ? f_src(f_isMan(gxPw1On, gxPw1Px), autoPw1OI) : "")
+string pw2Nm = "PUT WALL 2"  + (gxPw2OnE ? f_src(f_isMan(gxPw2On, gxPw2Px), autoPw2OI) : "")
+string flipNm = "γ FLIP" + (gxFlipOnE ? (f_isMan(gxFlipOn, gxFlipPx) ? " (OI)" : " (vol)") : "")
+
+// ============================================================================
+//  GAMMA / GEX
+//  Above the flip dealers are long gamma: hedging fades every push, ranges hold
+//  and the walls pin. Below it they are short gamma: hedging chases price, moves
+//  extend and walls break. This is a momentum engine — it earns its keep below
+//  the flip and gets chopped up above it, which is what the scoring and the
+//  gates below encode.
+//
+//  Walls are collected into plain parallel arrays (same pattern as the pools
+//  above) and rebuilt every bar, so a level you switch off in settings leaves
+//  no stale state behind.
+// ============================================================================
+float gxMagnet = gxMagnetTk * syminfo.mintick
+
+array<float>  gxWallPx  = array.new<float>()
+array<string> gxWallNm  = array.new<string>()
+array<color>  gxWallCol = array.new<color>()
+
+f_gxPush(array<float> ap, array<string> an, array<color> ac, bool on, float px, string nm, color c) =>
+    if on and px > 0
+        array.push(ap, px)
+        array.push(an, nm)
+        array.push(ac, c)
+    0
+
+if showGamma
+    f_gxPush(gxWallPx, gxWallNm, gxWallCol, gxCw1OnE, gxCw1E, cw1Nm,   gxCallCol)
+    f_gxPush(gxWallPx, gxWallNm, gxWallCol, gxCw2OnE, gxCw2E, cw2Nm,   gxCallCol)
+    f_gxPush(gxWallPx, gxWallNm, gxWallCol, gxPw1OnE, gxPw1E, pw1Nm,   gxPutCol)
+    f_gxPush(gxWallPx, gxWallNm, gxWallCol, gxPw2OnE, gxPw2E, pw2Nm,   gxPutCol)
+    f_gxPush(gxWallPx, gxWallNm, gxWallCol, not na(gxC1E), gxC1E, gxC1Nm, gxCustCol)
+    f_gxPush(gxWallPx, gxWallNm, gxWallCol, not na(gxC2E), gxC2E, gxC2Nm, gxCustCol)
+
+// Nearest wall each side of price. These are the shelves a move has to clear.
+float  gxUp    = na
+float  gxDn    = na
+string gxUpNm  = "—"
+string gxDnNm  = "—"
+color  gxUpCol = color.gray
+color  gxDnCol = color.gray
+
+int gxN = array.size(gxWallPx)
+if gxN > 0
+    for i = 0 to gxN - 1
+        float p = array.get(gxWallPx, i)
+        if p >= close and (na(gxUp) or p < gxUp)
+            gxUp    := p
+            gxUpNm  := array.get(gxWallNm,  i)
+            gxUpCol := array.get(gxWallCol, i)
+        if p <= close and (na(gxDn) or p > gxDn)
+            gxDn    := p
+            gxDnNm  := array.get(gxWallNm,  i)
+            gxDnCol := array.get(gxWallCol, i)
+
+float gxDistUp = na(gxUp) ? na : gxUp - close
+float gxDistDn = na(gxDn) ? na : close - gxDn
+bool  gxPinUp  = not na(gxDistUp) and gxDistUp <= gxMagnet
+bool  gxPinDn  = not na(gxDistDn) and gxDistDn <= gxMagnet
+bool  gxPinned = gxPinUp or gxPinDn
+
+bool gxFlipSet = showGamma and gxFlipOnE and gxFlipE > 0
+bool gxPos     = gxFlipSet and close > gxFlipE
+bool gxNeg     = gxFlipSet and close < gxFlipE
+
+// Width and text react to pinning, so a wall price is currently defending
+// reads differently from one sitting idle 200 points away.
+f_gxWid(float px, int w) => (px > 0 and math.abs(close - px) <= gxMagnet) ? math.min(4, w + 1) : w
+f_gxTxt(string nm, float px) => nm + ((px > 0 and math.abs(close - px) <= gxMagnet) ? "  ◀ PIN" : "")
+
+// ============================================================================
+//  LEVEL PLOTTER
+//  One line + one label per call site, anchored to the bar that created the
+//  level, stretched to the last bar, with the label pushed lblOffset bars right
+//  so it never sits on top of price.
+// ============================================================================
+f_level(bool show, float px, int anchor, color col, string txt, string lStyle, int lWidth) =>
+    var line  ln = na
+    var label lb = na
+    bool ok = show and not na(px) and f_near(px)
+    if not ok
+        line.delete(ln)
+        if not na(lb)
+            label.delete(lb)
+        ln := na
+        lb := na
+    else
+        int x1 = math.max(0, na(anchor) ? bar_index - 1 : math.min(anchor, bar_index - 1))
+        color c = f_fade(col)
+        if na(ln)
+            ln := line.new(x1, px, bar_index + lblOffset, px, xloc = xloc.bar_index, color = c, style = lStyle, width = lWidth, extend = extendLevels ? extend.right : extend.none)
+        else
+            line.set_xy1(ln, x1, px)
+            line.set_xy2(ln, bar_index + lblOffset, px)
+            line.set_color(ln, c)
+            line.set_style(ln, lStyle)
+            line.set_width(ln, lWidth)
+            line.set_extend(ln, extendLevels ? extend.right : extend.none)
+        if levelLabels
+            if na(lb)
+                lb := label.new(bar_index + lblOffset, px, txt, xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_left, color = color.new(col, lblBgFade), textcolor = f_txt(col), size = lvlSize)
+            else
+                label.set_xy(lb, bar_index + lblOffset, px)
+                // Text is refreshed too so a caller can change it per bar — the
+                // gamma walls use this to flag when price is pinned to them.
+                label.set_text(lb, txt)
+                label.set_textcolor(lb, f_txt(col))
+                label.set_color(lb, color.new(col, lblBgFade))
+                label.set_size(lb, lvlSize)
+        else
+            if not na(lb)
+                label.delete(lb)
+            lb := na
+    0
+
+// --- prev day / week / equilibrium ---
+f_level(showPDHL, pdh,  dayStartBar,  pdCol, "PDH",   f_style(pdSty), pdWid)
+f_level(showPDHL, pdl,  dayStartBar,  pdCol, "PDL",   f_style(pdSty), pdWid)
+f_level(showPWHL, pwh,  weekStartBar, pwCol, "PWH",   f_style(pwSty), pwWid)
+f_level(showPWHL, pwl,  weekStartBar, pwCol, "PWL",   f_style(pwSty), pwWid)
+f_level(showPdEQ, pdEQ, dayStartBar,  eqCol, "PD EQ", f_style(eqSty), eqWid)
+
+// --- opens ---
+f_level(showMidOpen, midOpenPx, midOpenB, mdCol, "00:00 Open", f_style(mdSty), mdWid)
+f_level(showNYOpen,  nyOpenPx,  nyOpenB,  noCol, "09:30 Open", f_style(noSty), noWid)
+f_level(showWkOpen,  wkOpenPx,  wkOpenB,  wkCol, "Wk Open",    f_style(wkSty), wkWid)
+
+// --- overnight + initial balance ---
+f_level(showON, onHigh, onAnchor, onCol, "ONH", f_style(onSty), onWid)
+f_level(showON, onLow,  onAnchor, onCol, "ONL", f_style(onSty), onWid)
+f_level(showIB, ibHigh, ibAnchor, ibCol, "IBH", f_style(ibSty), ibWid)
+f_level(showIB, ibLow,  ibAnchor, ibCol, "IBL", f_style(ibSty), ibWid)
+
+// --- gamma (anchored to the session start: GEX is a daily snapshot) ---
+f_level(showGamma and gxFlipOnE,     gxFlipE, dayStartBar, gxFlipCol, flipNm,   f_style(gxFlipSty), gxFlipWid)
+f_level(showGamma and not na(gxZeroE), gxZeroE, dayStartBar, gxFlipCol, "ZERO γ", f_style(gxFlipSty), gxFlipWid)
+f_level(showGamma and gxCw1OnE  and gxCw1E > 0, gxCw1E, dayStartBar, gxCallCol, f_gxTxt(cw1Nm, gxCw1E), f_style(gxCallSty), f_gxWid(gxCw1E, gxCallWid))
+f_level(showGamma and gxCw2OnE  and gxCw2E > 0, gxCw2E, dayStartBar, gxCallCol, f_gxTxt(cw2Nm, gxCw2E), f_style(gxCallSty), f_gxWid(gxCw2E, gxCallWid))
+f_level(showGamma and gxPw1OnE  and gxPw1E > 0, gxPw1E, dayStartBar, gxPutCol,  f_gxTxt(pw1Nm, gxPw1E), f_style(gxPutSty),  f_gxWid(gxPw1E, gxPutWid))
+f_level(showGamma and gxPw2OnE  and gxPw2E > 0, gxPw2E, dayStartBar, gxPutCol,  f_gxTxt(pw2Nm, gxPw2E), f_style(gxPutSty),  f_gxWid(gxPw2E, gxPutWid))
+f_level(showGamma and not na(gxC1E), gxC1E, dayStartBar, gxCustCol, f_gxTxt(gxC1Nm, gxC1E), f_style(gxCustSty), f_gxWid(gxC1E, gxCustWid))
+f_level(showGamma and not na(gxC2E), gxC2E, dayStartBar, gxCustCol, f_gxTxt(gxC2Nm, gxC2E), f_style(gxCustSty), f_gxWid(gxC2E, gxCustWid))
+
+// --- live sessions ---
+f_level(showSessLvl and showAsia   and asiaOn, asiaH, asiaB, asCol, "Asia H",   f_style(asSty), asWid)
+f_level(showSessLvl and showAsia   and asiaOn, asiaL, asiaB, asCol, "Asia L",   f_style(asSty), asWid)
+f_level(showSessLvl and showLondon and lonOn,  lonH,  lonB,  loCol, "London H", f_style(loSty), loWid)
+f_level(showSessLvl and showLondon and lonOn,  lonL,  lonB,  loCol, "London L", f_style(loSty), loWid)
+f_level(showSessLvl and showNY     and nyOn,   nyH,   nyB,   nyCol, "NY H",     f_style(nySty), nyWid)
+f_level(showSessLvl and showNY     and nyOn,   nyL,   nyB,   nyCol, "NY L",     f_style(nySty), nyWid)
+
+// --- previous sessions ---
+float asiaPM = (na(asiaPH) or na(asiaPL)) ? na : (asiaPH + asiaPL) / 2
+float lonPM  = (na(lonPH)  or na(lonPL))  ? na : (lonPH  + lonPL)  / 2
+float nyPM   = (na(nyPH)   or na(nyPL))   ? na : (nyPH   + nyPL)   / 2
+
+f_level(showSessLvl and showAsiaP,   asiaPH, asiaPB, asCol, "pAsia H", f_style(asPSty), asWid)
+f_level(showSessLvl and showAsiaP,   asiaPL, asiaPB, asCol, "pAsia L", f_style(asPSty), asWid)
+f_level(showSessLvl and showAsiaP and showSessMid, asiaPM, asiaPB, color.new(asCol, midFade), "pAsia EQ", f_style(midSty), midWid)
+
+f_level(showSessLvl and showLondonP, lonPH, lonPB, loCol, "pLondon H", f_style(loPSty), loWid)
+f_level(showSessLvl and showLondonP, lonPL, lonPB, loCol, "pLondon L", f_style(loPSty), loWid)
+f_level(showSessLvl and showLondonP and showSessMid, lonPM, lonPB, color.new(loCol, midFade), "pLondon EQ", f_style(midSty), midWid)
+
+f_level(showSessLvl and showNYP,     nyPH, nyPB, nyCol, "pNY H", f_style(nyPSty), nyWid)
+f_level(showSessLvl and showNYP,     nyPL, nyPB, nyCol, "pNY L", f_style(nyPSty), nyWid)
+f_level(showSessLvl and showNYP and showSessMid,     nyPM, nyPB, color.new(nyCol, midFade), "pNY EQ", f_style(midSty), midWid)
+
+// --- round numbers ---
+var array<line>  rnLines  = array.new<line>()
+var array<label> rnLabels = array.new<label>()
+var float rnBase = na
+
+if showRound and not na(close)
+    float base = math.round(close / rnStep) * rnStep
+    if na(rnBase) or base != rnBase
+        rnBase := base
+        if array.size(rnLines) > 0
+            for i = array.size(rnLines) - 1 to 0
+                line.delete(array.get(rnLines, i))
+                array.remove(rnLines, i)
+        if array.size(rnLabels) > 0
+            for i = array.size(rnLabels) - 1 to 0
+                label.delete(array.get(rnLabels, i))
+                array.remove(rnLabels, i)
+        for k = -rnCount to rnCount
+            float px = base + k * rnStep
+            array.push(rnLines, line.new(math.max(0, bar_index - 100), px, bar_index + lblOffset, px, xloc = xloc.bar_index, color = f_fade(rnCol), style = f_style(rnSty), width = rnWid, extend = extend.right))
+            if levelLabels
+                array.push(rnLabels, label.new(bar_index + lblOffset, px, str.tostring(px, "#"), xloc = xloc.bar_index, yloc = yloc.price, style = label.style_none, textcolor = f_txt(rnCol), size = lvlSize))
+
+// ============================================================================
+//  PDH / PDL SWEEPS
+// ============================================================================
+bool sweepHigh = not na(pdh) and high > pdh and close < pdh
+bool sweepLow  = not na(pdl) and low  < pdl and close > pdl
+
+if sweepHigh
+    label.new(bar_index, high + pad, "SWEEP", xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_down, color = color.new(bearCol, 10), textcolor = color.white, size = evtSize)
+if sweepLow
+    label.new(bar_index, low - pad, "SWEEP", xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_up, color = color.new(bullCol, 10), textcolor = color.white, size = evtSize)
+
+// ============================================================================
+//  KILL ZONES
+// ============================================================================
+bool inLondon  = inLondonSess
+bool inNYAM    = not na(time(timeframe.period, "0830-1100", tzInput))
+bool inNYLunch = not na(time(timeframe.period, "1200-1330", tzInput))
+bool inNYPM    = not na(time(timeframe.period, "1330-1600", tzInput))
+bool inAsian   = inAsiaSess
+bool inPrimary = inNYAM or inLondon
+
+string sessionStr = inNYAM ? "New York AM" : inNYPM ? "New York PM" : inLondon ? "London" : inAsian ? "Asian" : inNYLunch ? "NY Lunch (avoid)" : "Off Hours"
+
+bgcolor(showKZ ? (inNYAM ? color.new(nyCol, 95) : inNYPM ? color.new(#2962ff, 95) : inLondon ? color.new(loCol, 95) : inAsian ? color.new(asCol, 95) : na) : na, title = "Kill zone")
+bgcolor(gxTintBg and gxPos ? color.new(gxPutCol, 94) : gxTintBg and gxNeg ? color.new(gxCallCol, 94) : na, title = "Gamma regime")
+
+// ============================================================================
+//  DISPLACEMENT
+// ============================================================================
+bool bullBody = close > open and (close - open) > atrVal * dispMult
+bool bearBody = close < open and (open - close) > atrVal * dispMult
+bool bullDeltaOK = not dispNeedDelta or not deltaAvail or deltaBull
+bool bearDeltaOK = not dispNeedDelta or not deltaAvail or deltaBear
+bool bullDisp = bullBody and (not dispNeedClose or close > high[1]) and bullDeltaOK
+bool bearDisp = bearBody and (not dispNeedClose or close < low[1]) and bearDeltaOK
+
+var int lastBullDispBar = 0
+var int lastBearDispBar = 0
+if bullDisp
+    lastBullDispBar := bar_index
+if bearDisp
+    lastBearDispBar := bar_index
+
+bool recentBullDisp = bar_index - lastBullDispBar <= dispLB
+bool recentBearDisp = bar_index - lastBearDispBar <= dispLB
+
+// ============================================================================
+//  SIGNAL ENGINE
+// ============================================================================
+bool volSpike  = volume > volEma * volMult
+bool trendBull = close > ema200 and emaFast > emaSlow
+bool trendBear = close < ema200 and emaFast < emaSlow
+bool htfBull   = ema21_1H > ema50_1H
+bool htfBear   = ema21_1H < ema50_1H
+bool abvVWAP   = close > vwapVal
+bool blwVWAP   = close < vwapVal
+
+bool inBullFVG = not na(nearBullTop) and close >= nearBullBot and close <= nearBullTop
+bool inBearFVG = not na(nearBearBot) and close >= nearBearBot and close <= nearBearTop
+bool inBullOB  = not na(nearBullOBTop) and close >= nearBullOBBot and close <= nearBullOBTop
+bool inBearOB  = not na(nearBearOBTop) and close >= nearBearOBBot and close <= nearBearOBTop
+
+bool gxScores  = showGamma and gxScoreOn
+int  maxScore  = (scoreSweep ? 8 : 7) + (gxScores ? 1 : 0)
+int longScore  = 0
+int shortScore = 0
+
+if htfBull
+    longScore += 1
+if htfBear
+    shortScore += 1
+if structureBias > 0
+    longScore += 1
+if structureBias < 0
+    shortScore += 1
+if abvVWAP
+    longScore += 1
+if blwVWAP
+    shortScore += 1
+if rsiVal > 50 and rsiVal < 75
+    longScore += 1
+if rsiVal < 50 and rsiVal > 25
+    shortScore += 1
+if inBullFVG or inBullOB
+    longScore += 1
+if inBearFVG or inBearOB
+    shortScore += 1
+if volSpike
+    longScore  += 1
+    shortScore += 1
+if deltaBull
+    longScore  += 1
+if deltaBear
+    shortScore += 1
+if scoreSweep and recentSweepDown
+    longScore += 1
+if scoreSweep and recentSweepUp
+    shortScore += 1
+// Short gamma cuts both ways: hedging chases whichever direction price picks,
+// so the point goes to both sides, the way a volume spike does.
+if gxScores and gxNeg
+    longScore  += 1
+    shortScore += 1
+
+float slDist = atrVal * 2.0
+float tpDist = slDist * minRR
+
+// Gamma gates.
+//   Pin veto  — in positive gamma the walls are actively defended, so a long
+//               fired with price already pinned under one is buying into the
+//               hedge. Below the flip walls break, so the veto lifts.
+//   Room test — the nearest wall in the trade's direction has to be further
+//               away than the target. No wall entered, no constraint.
+bool gxVetoLong  = showGamma and gxGateSig and gxPos and gxPinUp
+bool gxVetoShort = showGamma and gxGateSig and gxPos and gxPinDn
+bool gxRoomLong  = not (showGamma and gxRoomReq) or na(gxDistUp) or gxDistUp >= tpDist
+bool gxRoomShort = not (showGamma and gxRoomReq) or na(gxDistDn) or gxDistDn >= tpDist
+bool gxLongOK    = not gxVetoLong  and gxRoomLong
+bool gxShortOK   = not gxVetoShort and gxRoomShort
+
+bool kzOK  = requireKZ   ? inPrimary     : true
+bool volOK = requireVol  ? volSpike      : true
+bool dOKL  = requireDisp ? recentBullDisp : true
+bool dOKS  = requireDisp ? recentBearDisp : true
+bool deltaOKL = not structNeedDelta or not deltaAvail or deltaBull
+bool deltaOKS = not structNeedDelta or not deltaAvail or deltaBear
+
+bool longSetup  = longScore  >= 4 and kzOK and volOK and dOKL and deltaOKL and structureBias > 0 and htfBull and gxLongOK
+bool shortSetup = shortScore >= 4 and kzOK and volOK and dOKS and deltaOKS and structureBias < 0 and htfBear and gxShortOK
+
+if longSetup
+    label.new(bar_index, low - pad * 2, "▲ LONG\nScore: " + str.tostring(longScore) + "/" + str.tostring(maxScore) + "\nR:R " + str.tostring(minRR, "#.#"), xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_up, color = color.new(bullCol, 0), textcolor = color.white, size = size.small)
+if shortSetup
+    label.new(bar_index, high + pad * 2, "▼ SHORT\nScore: " + str.tostring(shortScore) + "/" + str.tostring(maxScore) + "\nR:R " + str.tostring(minRR, "#.#"), xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_down, color = color.new(bearCol, 0), textcolor = color.white, size = size.small)
+
+// ============================================================================
+//  PLOTS
+// ============================================================================
+plot(ema200,  "EMA 200", color.new(chart.fg_color, 60), 2)
+plot(vwapVal, "VWAP",    color.new(#2962ff, 40),        1, plot.style_circles)
+// Scale diagnostic: this MUST trace the candle closes exactly. If it doesn't,
+// the indicator is on a different price scale and no script change will fix it.
+plot(debugScale ? close : na, "DEBUG close", #ffeb3b, 2)
+
+// ============================================================================
+//  DASHBOARD  — rows are collected first, so hiding any row shrinks the panel
+// ============================================================================
+f_px(float p) => na(p) ? "—" : str.tostring(p, format.mintick)
+f_pair(float a, float b) => (na(a) and na(b)) ? "—" : f_px(a) + " / " + f_px(b)
+
+f_row(array<string> ks, array<string> vs, array<color> cs, array<bool> hs, bool show, string k, string v, color c, bool isHdr) =>
+    if show
+        array.push(ks, k)
+        array.push(vs, v)
+        array.push(cs, c)
+        array.push(hs, isHdr)
+    0
+
+var table dash = na
+
+if showDash and barstate.islast
+    string tPos = switch dashPos
+        "Top Left"      => position.top_left
+        "Top Center"    => position.top_center
+        "Top Right"     => position.top_right
+        "Middle Left"   => position.middle_left
+        "Middle Center" => position.middle_center
+        "Middle Right"  => position.middle_right
+        "Bottom Left"   => position.bottom_left
+        "Bottom Center" => position.bottom_center
+        =>                 position.bottom_right
+
+    string txtSz = switch dashSize
+        0 => size.tiny
+        1 => size.small
+        => size.normal
+
+    array<string> ks = array.new<string>()
+    array<string> vs = array.new<string>()
+    array<color>  cs = array.new<color>()
+    array<bool>   hs = array.new<bool>()
+
+    float volRatio = volEma > 0 ? volume / volEma : 0.0
+    float dUp = na(nearBSL) ? na : nearBSL - close
+    float dDn = na(nearSSL) ? na : close - nearSSL
+    bool  drawUp = not na(dUp) and (na(dDn) or dUp < dDn)
+    string drawTxt = (na(dUp) and na(dDn)) ? "—" : drawUp ? "UP → BSL" : "DOWN → SSL"
+    string deltaTxt = not deltaAvail ? "no intrabar" : (deltaBull ? "+" : "") + str.tostring(barDelta, "#") + (deltaStrongBull ? " ▲▲" : deltaBull ? " ▲" : deltaStrongBear ? " ▼▼" : deltaBear ? " ▼" : "")
+    color deltaCol = not deltaAvail ? color.gray : deltaStrongBull ? bullCol : deltaBull ? color.new(bullCol, 30) : deltaStrongBear ? bearCol : deltaBear ? color.new(bearCol, 30) : color.gray
+
+    f_row(ks, vs, cs, hs, rTitle,  "CLAUDE ENGINE v4.3", syminfo.ticker + " • " + timeframe.period, #2962ff, true)
+    f_row(ks, vs, cs, hs, rPrice,  "Price",      str.tostring(close, format.mintick), color.white, false)
+    f_row(ks, vs, cs, hs, rVWAP,   "VWAP",       abvVWAP ? "Above VWAP" : "Below VWAP", abvVWAP ? bullCol : bearCol, false)
+    f_row(ks, vs, cs, hs, rStruct, "Structure",  structureBias > 0 ? "BULLISH" : structureBias < 0 ? "BEARISH" : "NEUTRAL", structureBias > 0 ? bullCol : structureBias < 0 ? bearCol : color.gray, false)
+    f_row(ks, vs, cs, hs, rCHoCH,  "Last CHoCH", lastCHoCHType, str.contains(lastCHoCHType, "Bullish") ? bullCol : str.contains(lastCHoCHType, "Bearish") ? bearCol : color.gray, false)
+    f_row(ks, vs, cs, hs, rBOS,    "Last BOS",   lastBOSType,   str.contains(lastBOSType, "Bullish") ? bullCol : str.contains(lastBOSType, "Bearish") ? bearCol : color.gray, false)
+    f_row(ks, vs, cs, hs, rHTF,    "HTF Trend (1H)", htfBull ? "BULLISH" : htfBear ? "BEARISH" : "MIXED", htfBull ? bullCol : htfBear ? bearCol : #ff9800, false)
+    f_row(ks, vs, cs, hs, rTrend,  "Trend (EMA)",    trendBull ? "BULLISH" : trendBear ? "BEARISH" : "MIXED", trendBull ? bullCol : trendBear ? bearCol : #ff9800, false)
+    f_row(ks, vs, cs, hs, rATR,    "ATR (14)",   str.tostring(atrVal, "#.##") + " pts", color.white, false)
+    f_row(ks, vs, cs, hs, rATRd,   "ATR ($ / ct)", "$" + str.tostring(atrVal * syminfo.pointvalue, "#.##"), color.white, false)
+    f_row(ks, vs, cs, hs, rRSI,    "RSI (14)",   str.tostring(rsiVal, "#.#"), rsiVal > 70 ? bearCol : rsiVal < 30 ? bullCol : color.white, false)
+    f_row(ks, vs, cs, hs, rRSI15,  "RSI 15m",    str.tostring(rsi15, "#.#"), color.white, false)
+    f_row(ks, vs, cs, hs, rRSI60,  "RSI 1H",     str.tostring(rsi60, "#.#"), color.white, false)
+    f_row(ks, vs, cs, hs, rVol,    "Vol Ratio",  str.tostring(volRatio, "#.##") + "x", volRatio > volMult ? bullCol : color.gray, false)
+    f_row(ks, vs, cs, hs, rDisp,   "Displacement", recentBullDisp ? "BULL" : recentBearDisp ? "BEAR" : "None", recentBullDisp ? bullCol : recentBearDisp ? bearCol : color.gray, false)
+    f_row(ks, vs, cs, hs, rFVG,    "FVG Zone",   inBullFVG ? "IN BULL FVG" : inBearFVG ? "IN BEAR FVG" : "Outside", inBullFVG ? bullCol : inBearFVG ? bearCol : color.gray, false)
+    f_row(ks, vs, cs, hs, rOB,     "OB Zone",    inBullOB ? "IN BULL OB" : inBearOB ? "IN BEAR OB" : "Outside", inBullOB ? obBullCol : inBearOB ? obBearCol : color.gray, false)
+    f_row(ks, vs, cs, hs, rSess,   "Session",    sessionStr, inNYAM ? bullCol : inNYPM ? #2962ff : inLondon ? loCol : inAsian ? asCol : color.gray, false)
+    f_row(ks, vs, cs, hs, rLong,   "Long Score", str.tostring(longScore) + " / " + str.tostring(maxScore), longScore >= 4 ? bullCol : longScore >= 3 ? #ff9800 : color.gray, false)
+    f_row(ks, vs, cs, hs, rShort,  "Short Score", str.tostring(shortScore) + " / " + str.tostring(maxScore), shortScore >= 4 ? bearCol : shortScore >= 3 ? #ff9800 : color.gray, false)
+    f_row(ks, vs, cs, hs, rSLTP,   "SL / TP (pts)", str.tostring(slDist, "#.#") + " / " + str.tostring(tpDist, "#.#"), color.white, false)
+    f_row(ks, vs, cs, hs, rRisk,   "Risk / Trade",  "$" + str.tostring(slDist * syminfo.pointvalue, "#.##") + " (1 ct)", bearCol, false)
+    f_row(ks, vs, cs, hs, rRew,    "Reward / Trade","$" + str.tostring(tpDist * syminfo.pointvalue, "#.##"), bullCol, false)
+
+    bool anyLiq = rBSL or rSSL or rDraw or rPools or rSweep
+    f_row(ks, vs, cs, hs, showHdrs and anyLiq, "── LIQUIDATION ──", str.tostring(bslCount) + " BSL / " + str.tostring(sslCount) + " SSL", bslCol, true)
+    f_row(ks, vs, cs, hs, rBSL,   "Next BSL ↑", na(nearBSL) ? "—" : f_px(nearBSL) + "  (+" + str.tostring(nearBSL - close, "#.#") + ")", bslCol, false)
+    f_row(ks, vs, cs, hs, rSSL,   "Next SSL ↓", na(nearSSL) ? "—" : f_px(nearSSL) + "  (-" + str.tostring(close - nearSSL, "#.#") + ")", sslCol, false)
+    f_row(ks, vs, cs, hs, rDraw,  "Draw on liquidity", drawTxt, drawUp ? bslCol : sslCol, false)
+    f_row(ks, vs, cs, hs, rPools, "Pools live", str.tostring(bslCount) + " BSL / " + str.tostring(sslCount) + " SSL", color.white, false)
+    f_row(ks, vs, cs, hs, rSweep, "Last sweep", lastSweep, (recentSweepUp or recentSweepDown) ? color.white : color.gray, false)
+
+    string gxRegTxt = not showGamma ? "off" : not gxFlipSet ? "no flip set" : gxPos ? "POSITIVE γ — fade" : "NEGATIVE γ — trend"
+    color  gxRegCol = not showGamma or not gxFlipSet ? color.gray : gxPos ? gxPutCol : gxCallCol
+    string gxGateTxt = (gxLongOK ? "L ✓" : "L ✕") + "    " + (gxShortOK ? "S ✓" : "S ✕") + (gxPinned ? "   pinned" : (not gxRoomLong or not gxRoomShort) ? "   no room" : "")
+    color  gxGateCol = (gxLongOK and gxShortOK) ? color.white : #ff9800
+
+    bool anyGx = showGamma and (rGxReg or rGxFlip or rGxUp or rGxDn or rGxGate)
+    f_row(ks, vs, cs, hs, showHdrs and anyGx, "── GAMMA ──", str.tostring(gxN) + " walls" + (cxLive ? " • chain" : " • manual"), gxFlipCol, true)
+    f_row(ks, vs, cs, hs, showGamma and rGxReg,  "Regime",  gxRegTxt, gxRegCol, false)
+    f_row(ks, vs, cs, hs, showGamma and rGxFlip, "γ Flip",  not gxFlipSet ? "—" : f_px(gxFlipE) + "  (" + (close > gxFlipE ? "+" : "") + str.tostring(close - gxFlipE, "#.#") + ")", gxFlipCol, false)
+    f_row(ks, vs, cs, hs, showGamma and rGxUp,   "γ Wall ↑", na(gxUp) ? "—" : gxUpNm + "  " + f_px(gxUp) + "  (+" + str.tostring(gxDistUp, "#.#") + ")", gxPinUp ? gxUpCol : color.new(gxUpCol, 45), false)
+    f_row(ks, vs, cs, hs, showGamma and rGxDn,   "γ Wall ↓", na(gxDn) ? "—" : gxDnNm + "  " + f_px(gxDn) + "  (-" + str.tostring(gxDistDn, "#.#") + ")", gxPinDn ? gxDnCol : color.new(gxDnCol, 45), false)
+    f_row(ks, vs, cs, hs, showGamma and rGxGate, "Gate",    gxGateTxt, gxGateCol, false)
+
+    // Chain status. Three states matter: live (levels came from OPRA), stale
+    // (auto expiry locked on a previous day — reload), and no data (wrong
+    // root / expiry, or OI not served → try Volume).
+    int    nK = array.size(cxK)
+    string cxStatus = not gxAuto ? "off — manual levels" : not cxHasData ? "NO DATA — check expiry / root" : cxStale ? "STALE " + cxExp + " — reload script" : cxRoot + " " + cxExp + " • vol" + (cxProxy ? " • ×" + str.tostring(cxRatio, "#.###") : "")
+    color  cxStatCol = not gxAuto ? color.gray : not cxHasData ? #ff9800 : cxStale ? #ff9800 : gxFlipCol
+    string cxRange = nK == 0 ? "—" : str.tostring(array.get(cxK, 0), "#.##") + " – " + str.tostring(array.get(cxK, nK - 1), "#.##") + "  (" + str.tostring(nK) + " × " + str.tostring(gxStep, "#.##") + ")"
+    bool anyCx = showGamma and gxAuto and (rChain or rChainRg or rChainOI or rChainRq)
+    f_row(ks, vs, cs, hs, showHdrs and anyCx, "── CHAIN ──", cxLive ? "OPRA live" : "no feed", gxFlipCol, true)
+    f_row(ks, vs, cs, hs, showGamma and gxAuto and rChain,   "Chain",       cxStatus, cxStatCol, false)
+    f_row(ks, vs, cs, hs, showGamma and gxAuto and rChainRg, "Scan",        cxRange, color.white, false)
+    f_row(ks, vs, cs, hs, showGamma and gxAuto and rChainOI, "Call / Put vol",  cxHasData ? f_oi(cxTotCO) + " / " + f_oi(cxTotPO) + "  (P/C " + str.tostring(cxTotCO > 0 ? cxTotPO / cxTotCO : na, "#.##") + ")" : "—", cxHasData and cxTotPO > cxTotCO ? gxPutCol : cxHasData ? gxCallCol : color.gray, false)
+    f_row(ks, vs, cs, hs, showGamma and gxAuto and rChainRq, "Requests",    str.tostring(cxReq) + " chain + " + str.tostring(9 + (cxProxy ? 1 : 0)) + " engine = " + str.tostring(cxReq + 9 + (cxProxy ? 1 : 0)) + " / 40", cxReq + 9 + (cxProxy ? 1 : 0) > 40 ? #ff9800 : color.white, false)
+
+    bool anyLvl = rPD or rPW or rPdEQ or rMid or rNYO or rON or rIB or rPAsia or rPLon or rPNY
+    f_row(ks, vs, cs, hs, showHdrs and anyLvl, "── KEY LEVELS ──", "H / L", pdCol, true)
+    f_row(ks, vs, cs, hs, rPD,    "PDH / PDL", f_pair(pdh, pdl), pdCol, false)
+    f_row(ks, vs, cs, hs, rPW,    "PWH / PWL", f_pair(pwh, pwl), pwCol, false)
+    f_row(ks, vs, cs, hs, rPdEQ,  "PD Equilibrium", f_px(pdEQ), eqCol, false)
+    f_row(ks, vs, cs, hs, rMid,   "Midnight Open", na(midOpenPx) ? "—" : f_px(midOpenPx) + (close > midOpenPx ? "  ▲prem" : "  ▼disc"), na(midOpenPx) ? color.gray : close > midOpenPx ? bullCol : bearCol, false)
+    f_row(ks, vs, cs, hs, rNYO,   "NY Open 09:30", f_px(nyOpenPx), noCol, false)
+    f_row(ks, vs, cs, hs, rON,    "Overnight H/L", f_pair(onHigh, onLow), onCol, false)
+    f_row(ks, vs, cs, hs, rIB,    "Init Balance H/L", f_pair(ibHigh, ibLow), ibCol, false)
+    f_row(ks, vs, cs, hs, rPAsia, "Prev Asia H/L", f_pair(asiaPH, asiaPL), asCol, false)
+    f_row(ks, vs, cs, hs, rPLon,  "Prev London H/L", f_pair(lonPH, lonPL), loCol, false)
+    f_row(ks, vs, cs, hs, rPNY,   "Prev NY H/L", f_pair(nyPH, nyPL), nyCol, false)
+
+    bool anyOF = rDelta or rDeltaP or rBSVol
+    f_row(ks, vs, cs, hs, showHdrs and anyOF, "── ORDER FLOW ──", useDelta ? ltfRes + " intrabar" : "off", #2962ff, true)
+    f_row(ks, vs, cs, hs, rDelta,  "Delta", deltaTxt, deltaCol, false)
+    f_row(ks, vs, cs, hs, rDeltaP, "Delta %", not deltaAvail ? "—" : str.tostring(deltaFrac * 100, "#.#") + "%", deltaCol, false)
+    f_row(ks, vs, cs, hs, rBSVol,  "Buy / Sell Vol", not deltaAvail ? "—" : str.tostring(barBuyVol, "#") + " / " + str.tostring(barSellVol, "#"), color.white, false)
+
+    int nR = array.size(ks)
+    if not na(dash)
+        table.delete(dash)
+    if nR > 0
+        dash := table.new(tPos, 2, nR, bgcolor = color.new(#000000, 15), border_width = 1, border_color = color.new(chart.fg_color, 80), frame_width = 2, frame_color = color.new(#2962ff, 50))
+        for i = 0 to nR - 1
+            bool  hd = array.get(hs, i)
+            color vc = array.get(cs, i)
+            table.cell(dash, 0, i, array.get(ks, i), text_color = hd ? vc : color.gray, text_size = txtSz, bgcolor = hd ? color.new(vc, 86) : na, text_halign = hd ? text.align_center : text.align_left)
+            table.cell(dash, 1, i, array.get(vs, i), text_color = hd ? vc : vc,        text_size = txtSz, bgcolor = hd ? color.new(vc, 86) : na, text_halign = hd ? text.align_center : text.align_right)
+
+// ============================================================================
+//  ALERTS
+// ============================================================================
+bool gxFlipUp   = gxFlipSet and ta.crossover(close,  gxFlipE)
+bool gxFlipDown = gxFlipSet and ta.crossunder(close, gxFlipE)
+bool gxTagUp    = gxPinUp and not gxPinUp[1]
+bool gxTagDn    = gxPinDn and not gxPinDn[1]
+
+alertcondition(longSetup,  "Long Setup",  "Claude Engine: LONG setup fired")
+alertcondition(shortSetup, "Short Setup", "Claude Engine: SHORT setup fired")
+alertcondition(sweptBSL,   "BSL Swept",   "Claude Engine: buy-side liquidity taken")
+alertcondition(sweptSSL,   "SSL Swept",   "Claude Engine: sell-side liquidity taken")
+alertcondition(sweepHigh,  "PDH Sweep",   "Claude Engine: PDH SWEEP")
+alertcondition(sweepLow,   "PDL Sweep",   "Claude Engine: PDL SWEEP")
+alertcondition(bullFVG,    "Bullish FVG", "Claude Engine: Bull FVG formed")
+alertcondition(bearFVG,    "Bearish FVG", "Claude Engine: Bear FVG formed")
+alertcondition(bullDisp,   "Bullish Displacement", "Claude Engine: Bull displacement")
+alertcondition(bearDisp,   "Bearish Displacement", "Claude Engine: Bear displacement")
+alertcondition(deltaStrongBull, "Strong Buy Delta",  "Claude Engine: Strong positive delta")
+alertcondition(deltaStrongBear, "Strong Sell Delta", "Claude Engine: Strong negative delta")
+alertcondition(gxFlipUp,   "Gamma flip ↑", "Claude Engine: crossed ABOVE gamma flip — positive gamma, expect vol suppression")
+alertcondition(gxFlipDown, "Gamma flip ↓", "Claude Engine: crossed BELOW gamma flip — negative gamma, expect vol expansion")
+alertcondition(gxTagUp,    "Gamma wall ↑ reached", "Claude Engine: price pinned to the gamma wall above")
+alertcondition(gxTagDn,    "Gamma wall ↓ reached", "Claude Engine: price pinned to the gamma wall below")
