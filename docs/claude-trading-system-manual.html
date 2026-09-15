@@ -1,0 +1,786 @@
+<title>Claude Trading System Manual</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root{
+  --bg:#f6f7f9; --surface:#ffffff; --surface-2:#eef1f5; --surface-3:#e3e8ef; --border:#d3d9e2; --border-soft:#e6eaf0;
+  --text:#141a22; --text-dim:#4d5868; --text-faint:#8792a3;
+  --teal:#0f9d8a; --teal-dim:#d9f3ee; --rose:#d6455e; --rose-dim:#fbe3e7; --amber:#b7791f; --amber-dim:#fbefd3;
+  --violet:#6d4fd6; --violet-dim:#e9e3fb; --blue:#2f6fd6; --blue-dim:#dfe9fb;
+  --grid:#d3d9e2; --candle-up:#0f9d8a; --candle-dn:#d6455e;
+  --font-display:'Space Grotesk',system-ui,sans-serif; --font-body:'Inter',system-ui,sans-serif; --font-mono:'JetBrains Mono',ui-monospace,Menlo,monospace;
+  --radius:8px; --measure:68ch;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0a0e14; --surface:#0f151f; --surface-2:#161d29; --surface-3:#1b2431; --border:#232c3a; --border-soft:#1a212c;
+    --text:#e7ebf1; --text-dim:#8d97a8; --text-faint:#5c6579;
+    --teal:#2dd4bf; --teal-dim:#0d3a35; --rose:#fb7185; --rose-dim:#3a161d; --amber:#fbbf24; --amber-dim:#3a2f0d;
+    --violet:#a78bfa; --violet-dim:#241d3a; --blue:#60a5fa; --blue-dim:#122238;
+    --grid:#232c3a; --candle-up:#2dd4bf; --candle-dn:#fb7185;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0a0e14; --surface:#0f151f; --surface-2:#161d29; --surface-3:#1b2431; --border:#232c3a; --border-soft:#1a212c;
+  --text:#e7ebf1; --text-dim:#8d97a8; --text-faint:#5c6579;
+  --teal:#2dd4bf; --teal-dim:#0d3a35; --rose:#fb7185; --rose-dim:#3a161d; --amber:#fbbf24; --amber-dim:#3a2f0d;
+  --violet:#a78bfa; --violet-dim:#241d3a; --blue:#60a5fa; --blue-dim:#122238;
+  --grid:#232c3a; --candle-up:#2dd4bf; --candle-dn:#fb7185;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font-body);font-size:15.5px;line-height:1.65;padding-inline:16px;padding-block:0 64px;-webkit-font-smoothing:antialiased}
+a{color:var(--teal);text-decoration:none}a:hover{text-decoration:underline}
+a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+code,kbd{font-family:var(--font-mono);font-size:.86em;background:var(--surface-3);padding:.08em .4em;border-radius:4px;color:var(--teal)}
+pre{font-family:var(--font-mono);font-size:.82em;line-height:1.55;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;overflow-x:auto;color:var(--text)}
+pre code{background:none;padding:0;color:inherit}
+h1,h2,h3,h4{font-family:var(--font-display);text-wrap:balance;line-height:1.2;margin:0}
+h1{font-size:2.3rem;font-weight:700;letter-spacing:-.01em}
+h2{font-size:1.55rem;font-weight:600;margin-top:64px;padding-top:24px;border-top:1px solid var(--border)}
+h3{font-size:1.15rem;font-weight:600;margin-top:36px}
+h4{font-size:.98rem;font-weight:600;margin-top:24px;color:var(--text-dim)}
+p{margin:12px 0;max-width:var(--measure)}
+ul,ol{max-width:var(--measure);padding-left:1.3em}li{margin:4px 0}
+.eyebrow{font-family:var(--font-mono);font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;color:var(--text-faint)}
+.lede{font-size:1.1rem;color:var(--text-dim);max-width:var(--measure)}
+.topbar{position:sticky;top:0;z-index:40;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 0;margin-inline:-16px;padding-inline:16px;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--border)}
+.brand{display:flex;align-items:center;gap:10px;font-family:var(--font-display);font-weight:600}
+.brand .mark{width:28px;height:28px;border-radius:6px;background:var(--teal-dim);color:var(--teal);display:grid;place-items:center;font-family:var(--font-mono);font-size:.7rem;font-weight:500}
+.brand small{font-family:var(--font-mono);font-weight:400;color:var(--text-faint);font-size:.72rem}
+.shell{display:grid;grid-template-columns:230px minmax(0,1fr);gap:40px;max-width:1180px;margin:0 auto}
+@media (max-width:900px){.shell{grid-template-columns:1fr;gap:16px}}
+nav.toc{position:sticky;top:64px;align-self:start;max-height:calc(100vh - 80px);overflow:auto;padding:20px 0;font-size:.86rem}
+@media (max-width:900px){nav.toc{position:static;max-height:none;border-bottom:1px solid var(--border);padding:12px 0}}
+nav.toc .grp{margin:14px 0 4px;color:var(--text-faint);font-family:var(--font-mono);font-size:.68rem;letter-spacing:.12em;text-transform:uppercase}
+nav.toc a{display:block;color:var(--text-dim);padding:3px 0 3px 10px;border-left:2px solid transparent}
+nav.toc a:hover{color:var(--text);border-left-color:var(--teal);text-decoration:none}
+@media (max-width:900px){nav.toc{display:flex;flex-wrap:wrap;gap:4px 14px}nav.toc .grp{width:100%;margin:8px 0 0}nav.toc a{padding:2px 0;border:0}}
+main{min-width:0;padding-top:28px}
+.hero{padding:28px 0 8px}
+.hero .meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.chip{font-family:var(--font-mono);font-size:.72rem;padding:4px 10px;border-radius:999px;border:1px solid var(--border);color:var(--text-dim);background:var(--surface)}
+.chip.teal{color:var(--teal);border-color:color-mix(in srgb,var(--teal) 40%,transparent);background:var(--teal-dim)}
+.chip.rose{color:var(--rose);border-color:color-mix(in srgb,var(--rose) 40%,transparent);background:var(--rose-dim)}
+.chip.amber{color:var(--amber);border-color:color-mix(in srgb,var(--amber) 40%,transparent);background:var(--amber-dim)}
+.chip.violet{color:var(--violet);border-color:color-mix(in srgb,var(--violet) 40%,transparent);background:var(--violet-dim)}
+.part{font-family:var(--font-mono);font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);margin-top:72px}
+.part + h2{margin-top:8px;border-top:0;padding-top:0;font-size:1.9rem}
+figure{margin:24px 0;padding:18px 18px 12px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow-x:auto}
+figure svg{display:block;max-width:100%;height:auto;font-family:var(--font-mono);font-size:11.5px}
+figcaption{font-size:.84rem;color:var(--text-dim);margin-top:10px;max-width:var(--measure)}
+figcaption b{color:var(--text)}
+.callout{border-left:3px solid var(--teal);background:var(--surface);padding:12px 16px;margin:18px 0;border-radius:0 var(--radius) var(--radius) 0;max-width:calc(var(--measure) + 34px)}
+.callout .t{font-family:var(--font-mono);font-size:.7rem;letter-spacing:.12em;text-transform:uppercase;color:var(--teal);margin-bottom:4px}
+.callout p{margin:6px 0}
+.callout.no{border-left-color:var(--rose)}.callout.no .t{color:var(--rose)}
+.callout.tip{border-left-color:var(--amber)}.callout.tip .t{color:var(--amber)}
+.callout.fp{border-left-color:var(--violet)}.callout.fp .t{color:var(--violet)}
+table{border-collapse:collapse;width:100%;font-size:.88rem;margin:16px 0;font-variant-numeric:tabular-nums}
+.tw{overflow-x:auto;margin:16px 0}.tw table{margin:0}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--border-soft);vertical-align:top}
+th{font-family:var(--font-mono);font-weight:500;font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:var(--text-faint);border-bottom:1px solid var(--border)}
+td code{white-space:nowrap}
+.mono{font-family:var(--font-mono)}
+.up{color:var(--teal)}.dn{color:var(--rose)}.am{color:var(--amber)}.vi{color:var(--violet)}.bl{color:var(--blue)}
+.dash{font-family:var(--font-mono);font-size:.78rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);max-width:420px;overflow:hidden;margin:16px 0}
+.dash .r{display:flex;justify-content:space-between;gap:12px;padding:5px 12px;border-bottom:1px solid var(--border-soft)}
+.dash .r:last-child{border-bottom:0}
+.dash .h{background:var(--surface-2);color:var(--blue);justify-content:center;font-weight:500}
+.dash .h.am{color:var(--amber)}.dash .h.tl{color:var(--teal)}.dash .h.vi{color:var(--violet)}
+.dash .k{color:var(--text-dim)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(196px,1fr));gap:12px;margin:18px 0}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px}
+.card h4{margin:0 0 6px;color:var(--text);font-size:.95rem}
+.card p{margin:0;font-size:.88rem;color:var(--text-dim)}
+.steps{counter-reset:s;list-style:none;padding:0;max-width:var(--measure)}
+.steps li{counter-increment:s;position:relative;padding-left:44px;margin:14px 0}
+.steps li::before{content:counter(s,decimal-leading-zero);position:absolute;left:0;top:2px;font-family:var(--font-mono);font-size:.72rem;color:var(--teal);border:1px solid var(--border);border-radius:6px;padding:2px 6px;background:var(--surface)}
+.steps b{display:block;font-family:var(--font-display);font-weight:600}
+.ex{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px 18px;margin:16px 0}
+.ex .hd{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:baseline;margin-bottom:8px}
+.ex .hd b{font-family:var(--font-display)}
+.ex .res{font-family:var(--font-mono);font-size:.8rem}
+.ex ul{margin:6px 0;font-size:.9rem}
+details{border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);padding:10px 14px;margin:8px 0;max-width:calc(var(--measure) + 30px)}
+summary{cursor:pointer;font-weight:500;font-family:var(--font-display)}
+details p{font-size:.9rem}
+dl{max-width:var(--measure)}dt{font-family:var(--font-display);font-weight:600;margin-top:12px}dd{margin:2px 0 0;color:var(--text-dim);font-size:.92rem}
+.foot{margin-top:72px;padding-top:20px;border-top:1px solid var(--border);color:var(--text-faint);font-size:.8rem;font-family:var(--font-mono)}
+/* svg helpers */
+.f-teal{fill:var(--teal)}.f-rose{fill:var(--rose)}.f-amber{fill:var(--amber)}.f-violet{fill:var(--violet)}.f-blue{fill:var(--blue)}
+.f-teal-d{fill:var(--teal-dim)}.f-rose-d{fill:var(--rose-dim)}.f-amber-d{fill:var(--amber-dim)}.f-violet-d{fill:var(--violet-dim)}.f-blue-d{fill:var(--blue-dim)}
+.f-s2{fill:var(--surface-2)}.f-s3{fill:var(--surface-3)}.f-txt{fill:var(--text)}.f-dim{fill:var(--text-dim)}.f-faint{fill:var(--text-faint)}
+.s-teal{stroke:var(--teal)}.s-rose{stroke:var(--rose)}.s-amber{stroke:var(--amber)}.s-violet{stroke:var(--violet)}.s-blue{stroke:var(--blue)}
+.s-grid{stroke:var(--grid)}.s-dim{stroke:var(--text-dim)}.s-faint{stroke:var(--text-faint)}
+.cu{fill:var(--candle-up);stroke:var(--candle-up)}.cd{fill:var(--candle-dn);stroke:var(--candle-dn)}
+</style>
+
+<div class="topbar">
+  <div class="brand"><span class="mark">CTS</span>Claude Trading System <small>manual · v4.3 engine · footprint v1 · strategy v1</small></div>
+  <span class="chip">MNQ / MES · 1–5 min · New York time</span>
+</div>
+
+<div class="shell">
+<nav class="toc" aria-label="Contents">
+  <div class="grp">Start</div>
+  <a href="#system">The system</a><a href="#routine">Daily routine</a><a href="#install">Install &amp; budget</a>
+  <div class="grp">Session Engine</div>
+  <a href="#dash">Dashboard</a><a href="#structure">Structure</a><a href="#fvg">FVG &amp; order blocks</a><a href="#liq">Liquidity &amp; sweeps</a><a href="#levels">Sessions &amp; levels</a><a href="#kz">Kill zones</a><a href="#disp">Displacement &amp; volume</a><a href="#delta">Delta</a><a href="#gamma">Gamma / GEX</a><a href="#chain">The option chain</a><a href="#gextool">gex tool</a><a href="#signal">Signal engine</a>
+  <div class="grp">Footprint</div>
+  <a href="#fp">Footprint anatomy</a><a href="#imb">Imbalances &amp; stacks</a><a href="#fpsetups">Footprint setups</a>
+  <div class="grp">Strategy</div>
+  <a href="#css">Session Strategy</a><a href="#backtest">Backtesting</a>
+  <div class="grp">Playbook</div>
+  <a href="#ssf">Sweep → Shift → Fill</a><a href="#regime">Regime playbooks</a><a href="#symmetry">Long / short symmetry</a><a href="#examples">Worked examples</a>
+  <div class="grp">Reference</div>
+  <a href="#settings">Settings</a><a href="#alerts">Alerts</a><a href="#glossary">Glossary</a><a href="#faq">Troubleshooting</a>
+</nav>
+
+<main>
+<div class="hero">
+  <div class="eyebrow">Reference &amp; field manual</div>
+  <h1>Claude Trading System</h1>
+  <p class="lede">One manual for the whole stack: the Session Engine's context and levels, the dealer-gamma module fed by the option chain, the footprint order-flow layer, and the strategy that turns all of it into orders. Every module gets the same treatment — what it draws, what the number means, when it says <em>no trade</em>, and a worked example from the tape.</p>
+  <div class="meta">
+    <span class="chip teal">Session Engine v4.3</span><span class="chip amber">Gamma / GEX + gex tool</span><span class="chip violet">Footprint Imbalance v1.0</span><span class="chip rose">Claude Session Strategy v1.0</span><span class="chip">Sweep · Shift · Fill</span>
+  </div>
+</div>
+
+<!-- ============================================================ SYSTEM -->
+<div class="part" id="system">Part 1 · Start</div>
+<h2>The system — four scripts, one read</h2>
+<p>Each piece answers a different question. The engine says <b>where</b> (levels, structure, liquidity) and <b>whether the regime allows it</b> (gamma). The footprint says <b>who is in control right now</b> (bid×ask aggression inside the bar). The strategy says <b>go / no-go</b> with a stop and a target. The gex tool feeds the engine the one thing TradingView can't give it: dealer positioning from open interest.</p>
+
+<figure>
+<svg viewBox="0 0 860 330" role="img" aria-label="Data flow: CBOE chain feeds the gex tool, whose OI levels are typed into the Session Engine; TradingView's OPRA volume and footprint feeds go straight into the engine and the footprint strategy; the Session Strategy consumes the engine's context and footprint stacks and emits orders.">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g class="f-s2"><rect x="20" y="30" width="200" height="64" rx="8"/><rect x="20" y="130" width="200" height="64" rx="8"/><rect x="20" y="230" width="200" height="64" rx="8"/></g>
+<g class="f-txt" font-size="12" font-weight="500"><text x="120" y="55" text-anchor="middle">CBOE delayed chain</text><text x="120" y="155" text-anchor="middle">TradingView OPRA feed</text><text x="120" y="255" text-anchor="middle">TradingView footprint</text></g>
+<g class="f-dim" font-size="10.5"><text x="120" y="74" text-anchor="middle">OI · IV · gamma · every expiry · free</text><text x="120" y="174" text-anchor="middle">price + volume per contract · no OI</text><text x="120" y="274" text-anchor="middle">request.footprint() · Premium</text></g>
+<rect x="300" y="30" width="180" height="64" rx="8" class="f-amber-d"/><text x="390" y="55" text-anchor="middle" class="f-txt" font-size="12" font-weight="500">gex tool (Python)</text><text x="390" y="74" text-anchor="middle" class="f-dim" font-size="10.5">flip · call/put walls · GEX</text>
+<rect x="560" y="110" width="200" height="104" rx="8" class="f-teal-d"/><text x="660" y="140" text-anchor="middle" class="f-txt" font-size="12" font-weight="500">Session Engine v4.3</text><text x="660" y="160" text-anchor="middle" class="f-dim" font-size="10.5">structure · liquidity · levels</text><text x="660" y="176" text-anchor="middle" class="f-dim" font-size="10.5">delta · gamma regime · score</text><text x="660" y="196" text-anchor="middle" class="f-dim" font-size="10.5">dashboard + alerts</text>
+<rect x="300" y="230" width="180" height="64" rx="8" class="f-violet-d"/><text x="390" y="255" text-anchor="middle" class="f-txt" font-size="12" font-weight="500">Footprint Imbalance v1</text><text x="390" y="274" text-anchor="middle" class="f-dim" font-size="10.5">imbalances · stacks · zones</text>
+<rect x="560" y="240" width="200" height="64" rx="8" class="f-rose-d"/><text x="660" y="265" text-anchor="middle" class="f-txt" font-size="12" font-weight="500">Session Strategy v1</text><text x="660" y="284" text-anchor="middle" class="f-dim" font-size="10.5">orders · stops · targets · backtest</text>
+<g fill="none" stroke="currentColor" stroke-width="1.3" marker-end="url(#ah)">
+<path d="M220 62 H298"/><path d="M480 62 C520 62 520 140 558 140"/><path d="M220 162 H558"/><path d="M220 262 H298"/><path d="M480 262 H558"/><path d="M660 214 V238"/>
+</g>
+<g class="f-dim" font-size="10"><text x="259" y="54" text-anchor="middle">JSON</text><text x="522" y="96" text-anchor="middle">paste 5 numbers (QQQ units)</text><text x="390" y="154" text-anchor="middle">vol per strike · fills empty boxes</text><text x="259" y="254" text-anchor="middle">rows</text><text x="520" y="254" text-anchor="middle">stacks</text><text x="700" y="231" text-anchor="start">context + score</text></g>
+</svg>
+<figcaption><b>Who feeds whom.</b> Open interest only exists on the Python side (CBOE); TradingView serves option <em>volume</em> to Pine, so the engine's chain scan is a live-flow fallback that fills whatever box you leave at 0. Labels on the chart carry <code>OI</code> or <code>vol</code> so you always know which you're looking at.</figcaption>
+</figure>
+
+<div class="cards">
+  <div class="card"><h4 class="up">Session Engine v4.3</h4><p>The read layer. Draws every level, tracks structure and liquidity, scores long/short 0–9, gates on gamma, and prints the dashboard. Indicator — no orders.</p></div>
+  <div class="card"><h4 class="am">gex tool</h4><p><code>python -m src.app gex</code> / Telegram <code>/gex</code>. Pulls the CBOE chain, computes dealer GEX, prints the five numbers you paste into the engine.</p></div>
+  <div class="card"><h4 class="vi">Footprint Imbalance v1.0</h4><p>Reads bid×ask rows per bar, finds diagonal imbalances, stacks them into zones, trades retests and absorption. Needs Premium.</p></div>
+  <div class="card"><h4 class="dn">Session Strategy v1.0</h4><p>The engine's logic as a backtestable strategy: momentum setups + sweep reversals, $-risk sizing, gates, EOD flat.</p></div>
+</div>
+
+<!-- ============================================================ ROUTINE -->
+<h2 id="routine">Daily routine</h2>
+<p>The day has four moments that matter to the tools. Miss the first and the gamma module runs on stale or empty numbers; miss the last and the chain scan is pointed at an expired contract tomorrow.</p>
+
+<figure>
+<svg viewBox="0 0 860 190" role="img" aria-label="Timeline of a trading day in New York time: 02:00–05:00 London kill zone, 08:30 gex tool run, 08:30–11:00 NY AM kill zone, 12:00–13:30 lunch avoid, 13:30–16:00 NY PM optional, 15:55 flatten, 16:00 close after which the chain scan rolls to the next expiry.">
+<line x1="40" y1="90" x2="820" y2="90" stroke="currentColor" stroke-width="1.2"/>
+<g class="f-faint" font-size="10.5" text-anchor="middle"><text x="40" y="112">00:00</text><text x="105" y="112">02:00</text><text x="203" y="112">05:00</text><text x="317" y="112">08:30</text><text x="398" y="112">11:00</text><text x="431" y="112">12:00</text><text x="480" y="112">13:30</text><text x="560" y="112">16:00</text><text x="690" y="112">20:00</text><text x="820" y="112">24:00</text></g>
+<rect x="105" y="62" width="98" height="28" rx="4" class="f-amber-d"/><text x="154" y="80" text-anchor="middle" class="f-txt" font-size="11">London KZ</text>
+<rect x="317" y="62" width="81" height="28" rx="4" class="f-teal-d"/><text x="357" y="80" text-anchor="middle" class="f-txt" font-size="11">NY AM KZ</text>
+<rect x="431" y="62" width="49" height="28" rx="4" class="f-rose-d"/><text x="455" y="80" text-anchor="middle" class="f-txt" font-size="10">lunch</text>
+<rect x="480" y="62" width="80" height="28" rx="4" class="f-blue-d"/><text x="520" y="80" text-anchor="middle" class="f-txt" font-size="11">NY PM (opt)</text>
+<rect x="690" y="62" width="130" height="28" rx="4" class="f-violet-d"/><text x="755" y="80" text-anchor="middle" class="f-txt" font-size="11">Asia</text>
+<g class="s-amber" stroke-width="1.5" fill="none"><line x1="317" y1="30" x2="317" y2="62"/></g><text x="317" y="24" text-anchor="middle" class="f-amber" font-size="10.5">08:30 run gex → paste</text>
+<g class="s-rose" stroke-width="1.5" fill="none"><line x1="553" y1="30" x2="553" y2="62"/></g><text x="553" y="24" text-anchor="middle" class="f-rose" font-size="10.5">15:55 flat</text>
+<g class="s-dim" stroke-width="1.2" fill="none" stroke-dasharray="3 3"><line x1="560" y1="90" x2="560" y2="150"/></g><text x="566" y="140" class="f-dim" font-size="10.5">16:00 · chain expiry rolls to next weekday</text>
+<text x="40" y="160" class="f-dim" font-size="10.5">Night before / Sunday: type tomorrow's expiry only if you want the scan before 16:00 — otherwise blank = auto.</text>
+</svg>
+<figcaption><b>The four moments.</b> Kill zones are where the strategy is allowed to fire; the gex run and the 16:00 roll are the two maintenance points for the gamma module.</figcaption>
+</figure>
+
+<ol class="steps">
+  <li><b>08:15–08:30 — pull dealer positioning</b> Run <code>python -m src.app gex QQQ</code> (or <code>/gex</code> on Telegram; the scheduled task prints it at 08:30). Read regime, flip, walls. Type the <code>PASTE INTO PINE</code> block into the engine's <em>Gamma / GEX</em> boxes as-is — QQQ units; the engine scales them to MNQ.</li>
+  <li><b>08:30 — sanity-check the dashboard</b> GAMMA section should read <code>N walls · chain</code> or <code>· manual</code>, γ Flip shows a price near the market, CHAIN row says <code>QQQ 26MMDD · vol</code>. If it says <code>NO DATA</code> or <code>STALE</code> see <a href="#faq">Troubleshooting</a>.</li>
+  <li><b>In the kill zone — trade the read</b> Longs/shorts fire from the engine (labels) or the strategy (orders). Every entry goes through the <a href="#ssf">Sweep → Shift → Fill</a> checklist; gamma regime decides whether you hold for a trend or fade at a wall.</li>
+  <li><b>15:55 — flat</b> Both strategies close everything in the flatten window. The engine keeps drawing.</li>
+  <li><b>After 16:00 — reload once</b> The chain scan's expiry rolls to the next weekday on its own, but the scan geometry is locked at load; re-apply the engine settings (or reload the chart) so tonight's scan is against tomorrow's contracts.</li>
+</ol>
+
+<!-- ============================================================ INSTALL -->
+<h2 id="install">Install, layout, and the request budget</h2>
+<div class="tw"><table>
+<tr><th>File</th><th>Type</th><th>Where</th><th>Plan</th></tr>
+<tr><td><code>pine/claude_session_engine_v4.3.pine</code></td><td>indicator</td><td>MNQ 1–5m chart, overlay</td><td>any (chain scan needs OPRA data)</td></tr>
+<tr><td><code>pine/footprint_imbalance_strategy.pine</code></td><td>strategy</td><td>same chart, overlay</td><td>Premium / Ultimate</td></tr>
+<tr><td><code>pine/claude_session_strategy.pine</code></td><td>strategy</td><td>own chart or same chart with engine hidden</td><td>Premium if <em>Footprint</em> on; else any</td></tr>
+<tr><td><code>src/options/</code> + <code>scripts/gex_premarket.ps1</code></td><td>Python CLI</td><td>terminal / Telegram / Task Scheduler 08:30</td><td>—</td></tr>
+</table></div>
+<p><b>Panels.</b> Pine tables snap to nine anchors and can't be dragged. Engine → <em>Dashboard → Position</em>; footprint → <em>Display → position</em> (defaults Middle Right so it sits under the engine); strategy → <em>Display → position</em>. Your macro table and composite-bias panel own the left side, so keep these on the right.</p>
+<div class="callout tip"><div class="t">Request budget — why the chain scan has a limit</div><p>Pine allows <b>40 unique <code>request.*()</code> calls</b> per script (64 on Ultimate). The engine spends 9 on its own timeframes and intrabar delta, +1 on the QQQ scaling symbol, and <b>2 per scanned strike</b> (call + put). Default 6 strikes/side = 13 × 2 = 26 → 36 total. Seven a side is the ceiling on a 40-call plan. To cover a wider band, raise <em>Strike step</em> to 2 or 5 rather than adding strikes. The CHAIN section's <em>Requests</em> row shows the count.</p></div>
+
+<!-- ============================================================ DASHBOARD -->
+<div class="part">Part 2 · Session Engine v4.3</div>
+<h2 id="dash">Dashboard anatomy</h2>
+<p>Every row is a toggle in <em>Dashboard Rows</em>, so the panel is only as tall as what you actually read. Sections in order: context, LIQUIDATION, GAMMA, CHAIN, KEY LEVELS, ORDER FLOW. Read it top-down and it answers one question: <b>is the read agreeing with itself?</b></p>
+<div class="dash">
+  <div class="r h">CLAUDE ENGINE v4.3 · MNQZ2026 · 5</div>
+  <div class="r"><span class="k">Price</span><span>29276.75</span></div>
+  <div class="r"><span class="k">VWAP</span><span class="dn">Below VWAP</span></div>
+  <div class="r"><span class="k">Structure</span><span class="up">BULLISH</span></div>
+  <div class="r"><span class="k">HTF Trend (1H)</span><span class="dn">BEARISH</span></div>
+  <div class="r"><span class="k">ATR (14)</span><span>13.29 pts</span></div>
+  <div class="r"><span class="k">Long Score · Short Score</span><span>4 / 9 · 3 / 9</span></div>
+  <div class="r"><span class="k">SL / TP (pts)</span><span>26.6 / 53.2</span></div>
+  <div class="r h tl">── LIQUIDATION ── 5 BSL / 1 SSL</div>
+  <div class="r"><span class="k">Next BSL ↑</span><span class="up">29291.00 (+14.3)</span></div>
+  <div class="r"><span class="k">Next SSL ↓</span><span class="am">29208.75 (−68)</span></div>
+  <div class="r"><span class="k">Draw on liquidity</span><span class="up">UP → BSL</span></div>
+  <div class="r"><span class="k">Last sweep</span><span>BSL @ 29287.50</span></div>
+  <div class="r h am">── GAMMA ── 4 walls · chain</div>
+  <div class="r"><span class="k">Regime</span><span class="dn">NEGATIVE γ — trend</span></div>
+  <div class="r"><span class="k">γ Flip</span><span class="am">29300.50 (−23.9)</span></div>
+  <div class="r"><span class="k">γ Wall ↑</span><span class="dn">CALL WALL vol 42.6K 29294.25 (+17.5)</span></div>
+  <div class="r"><span class="k">γ Wall ↓</span><span class="up">PUT WALL 2 vol 33.3K 29252.75 (−24.1)</span></div>
+  <div class="r"><span class="k">Gate</span><span class="am">L ✕ S ✕ no room</span></div>
+  <div class="r h am">── CHAIN ── OPRA live</div>
+  <div class="r"><span class="k">Chain</span><span>QQQ 260916 · vol · ×41.552</span></div>
+  <div class="r"><span class="k">Scan</span><span>699 – 711 (13 × 1)</span></div>
+  <div class="r"><span class="k">Call / Put vol</span><span>263K / 248.3K (P/C 0.94)</span></div>
+</div>
+<figcaption>The 17:15 ET panel from 15 Sep. Two things to notice: Structure and HTF disagree (bullish 5-minute structure inside a bearish hour — a countertrend bounce, not a long), and the Gate is closed both ways because the <em>volume</em> walls sit 17 and 24 points away inside a 53-point target. Paste OI walls from the gex tool and the gate is measured against those instead.</figcaption>
+
+<div class="tw"><table>
+<tr><th>Row</th><th>What it is</th><th>How to read it</th></tr>
+<tr><td>Structure</td><td>Bias from the last CHoCH / BOS on this chart</td><td>The direction you're allowed to trade momentum in. NEUTRAL = no break yet today.</td></tr>
+<tr><td>HTF Trend (1H)</td><td>EMA 21 vs 50 on the hourly</td><td>Momentum setups require it to agree with Structure. Disagreement = scalp only.</td></tr>
+<tr><td>Long / Short Score</td><td>0–9 confluence count (see <a href="#signal">Signal engine</a>)</td><td>≥ 4 lights the label; the strategy defaults to ≥ 5.</td></tr>
+<tr><td>SL / TP</td><td>2 × ATR and Min R:R × that</td><td>What the gamma room test is measured against.</td></tr>
+<tr><td>Draw on liquidity</td><td>Which pool is nearer: BSL above or SSL below</td><td>The market's path of least resistance. Trade toward the draw, not against it.</td></tr>
+<tr><td>Last sweep</td><td>Most recent pool taken</td><td>An SSL sweep is the precondition for the highest-quality longs; BSL for shorts.</td></tr>
+<tr><td>Regime</td><td>Price above / below the γ flip</td><td>POSITIVE = fade at walls, take profit early. NEGATIVE = trend, walls break.</td></tr>
+<tr><td>γ Wall ↑ / ↓</td><td>Nearest wall each side, with source (<code>OI</code> / <code>vol</code>) and size</td><td>Brightens when price is inside the magnet zone.</td></tr>
+<tr><td>Gate</td><td>L / S allowed by the gamma gates</td><td><code>pinned</code> = price glued to a wall in positive γ; <code>no room</code> = wall closer than TP.</td></tr>
+<tr><td>Chain</td><td>Root, expiry, source, MNQ/QQQ ratio</td><td><code>STALE</code> after 16:00 = reload. <code>NO DATA</code> = wrong expiry/root.</td></tr>
+<tr><td>Delta / Delta %</td><td>Intrabar buy − sell volume</td><td>Sign must agree with the trade. ▲▲ / ▼▼ = past the strong threshold.</td></tr>
+</table></div>
+
+<!-- ============================================================ STRUCTURE -->
+<h2 id="structure">Structure — CHoCH and BOS</h2>
+<p>The engine tracks the last unbroken swing high and swing low (<em>Swing Length</em> bars each side). A <b>close</b> beyond one of them is a structure event: with the prevailing bias it's a <b>BOS</b> (continuation); against it, a <b>CHoCH</b> (change of character) and the bias flips. Labels sit off the wick by <em>Structure label pad</em> × ATR and a line marks the broken level.</p>
+
+<figure>
+<svg viewBox="0 0 860 300" role="img" aria-label="Price makes lower highs and lower lows with a bearish BOS, then closes above the last lower high — a bullish CHoCH that flips structure bias to bullish; a later close above the next swing high is a bullish BOS.">
+<g class="s-grid" stroke-width="1"><line x1="40" y1="60" x2="820" y2="60"/><line x1="40" y1="130" x2="820" y2="130"/><line x1="40" y1="200" x2="820" y2="200"/><line x1="40" y1="270" x2="820" y2="270"/></g>
+<!-- candles: x, open, close, high, low (y grows down) -->
+<g stroke-width="1.5">
+<g class="cd"><line x1="80" y1="80" x2="80" y2="140"/><rect x="74" y="90" width="12" height="40"/></g>
+<g class="cu"><line x1="110" y1="100" x2="110" y2="150"/><rect x="104" y="110" width="12" height="30"/></g>
+<g class="cd"><line x1="140" y1="95" x2="140" y2="175"/><rect x="134" y="105" width="12" height="60"/></g>
+<g class="cd"><line x1="170" y1="150" x2="170" y2="215"/><rect x="164" y="160" width="12" height="45"/></g>
+<g class="cu"><line x1="200" y1="170" x2="200" y2="225"/><rect x="194" y="180" width="12" height="35"/></g>
+<g class="cu"><line x1="230" y1="150" x2="230" y2="195"/><rect x="224" y="160" width="12" height="25"/></g>
+<g class="cd"><line x1="260" y1="150" x2="260" y2="235"/><rect x="254" y="160" width="12" height="70"/></g>
+<g class="cd"><line x1="290" y1="220" x2="290" y2="262"/><rect x="284" y="225" width="12" height="32"/></g>
+<g class="cu"><line x1="320" y1="230" x2="320" y2="268"/><rect x="314" y="240" width="12" height="20"/></g>
+<g class="cu"><line x1="350" y1="200" x2="350" y2="250"/><rect x="344" y="205" width="12" height="40"/></g>
+<g class="cu"><line x1="380" y1="165" x2="380" y2="215"/><rect x="374" y="170" width="12" height="40"/></g>
+<g class="cu"><line x1="410" y1="130" x2="410" y2="180"/><rect x="404" y="140" width="12" height="35"/></g>
+<g class="cd"><line x1="440" y1="135" x2="440" y2="175"/><rect x="434" y="145" width="12" height="25"/></g>
+<g class="cu"><line x1="470" y1="150" x2="470" y2="185"/><rect x="464" y="155" width="12" height="25"/></g>
+<g class="cu"><line x1="500" y1="110" x2="500" y2="160"/><rect x="494" y="120" width="12" height="35"/></g>
+<g class="cu"><line x1="530" y1="80" x2="530" y2="130"/><rect x="524" y="90" width="12" height="35"/></g>
+</g>
+<!-- swing levels -->
+<g class="s-rose" stroke-width="1.2" stroke-dasharray="4 3" fill="none"><line x1="140" y1="95" x2="410" y2="95"/></g>
+<text x="145" y="88" class="f-rose" font-size="10.5">last lower high — swing high</text>
+<g class="s-rose" stroke-width="1.2" fill="none"><line x1="200" y1="225" x2="290" y2="225"/></g>
+<rect x="246" y="238" width="58" height="16" rx="3" class="f-rose"/><text x="275" y="250" text-anchor="middle" fill="#0a0e14" font-size="10" font-weight="600">BOS</text>
+<text x="300" y="285" class="f-dim" font-size="10.5">close below the swing low with bearish bias → BOS (continuation)</text>
+<rect x="386" y="108" width="72" height="16" rx="3" class="f-teal"/><text x="422" y="120" text-anchor="middle" fill="#0a0e14" font-size="10" font-weight="600">CHoCH+</text>
+<text x="380" y="50" class="f-teal" font-size="10.5">close above the lower high while bias is bearish → CHoCH+, bias flips bullish</text>
+<g class="s-teal" stroke-width="1.2" stroke-dasharray="4 3" fill="none"><line x1="410" y1="130" x2="530" y2="130"/></g>
+<rect x="502" y="66" width="58" height="16" rx="3" class="f-teal"/><text x="531" y="78" text-anchor="middle" fill="#0a0e14" font-size="10" font-weight="600">BOS</text>
+<text x="600" y="150" class="f-txt" font-size="11" font-weight="500">Bias timeline</text>
+<rect x="600" y="160" width="100" height="14" class="f-rose-d"/><text x="650" y="171" text-anchor="middle" class="f-rose" font-size="10">BEARISH</text>
+<rect x="700" y="160" width="110" height="14" class="f-teal-d"/><text x="755" y="171" text-anchor="middle" class="f-teal" font-size="10">BULLISH</text>
+<text x="600" y="195" class="f-dim" font-size="10.5">Momentum setups only fire with the bias;</text><text x="600" y="210" class="f-dim" font-size="10.5">the CHoCH bar itself is the reversal trigger</text><text x="600" y="225" class="f-dim" font-size="10.5">when it follows a sweep (Setup 2).</text>
+</svg>
+<figcaption><b>Only closes count.</b> A wick through a swing is a sweep, not a break — that distinction is what separates the liquidity module from the structure module.</figcaption>
+</figure>
+
+<div class="callout tip"><div class="t">CHoCH quality</div><p>A CHoCH after three or more lower lows (a real leg) is worth more than one after a single dip — the deep version means sell-side liquidity was actually cleared. The shallow version is the one that rolls back over. The strategy's sweep-reversal setup encodes this by requiring the CHoCH to follow a pool sweep.</p></div>
+
+<!-- ============================================================ FVG -->
+<h2 id="fvg">Fair value gaps &amp; order blocks</h2>
+<p>An <b>FVG</b> is the gap between candle 1's high and candle 3's low (bullish) — a price band nobody traded at on this timeframe. Minimum size is <em>FVG Min Size</em> × ATR so noise gaps don't clutter. An <b>order block</b> is the last opposing candle before a displacement bar (body &gt; 1.5 × ATR): the bullish OB is the red candle that preceded the big green one. Both are drawn as boxes extended right, deleted when mitigated (FVG: any trade into it; OB: a close through its far side) or aged out.</p>
+
+<figure>
+<svg viewBox="0 0 860 240" role="img" aria-label="Three candles forming a bullish fair value gap between the first candle's high and the third candle's low, and a bullish order block on the red candle preceding a large green displacement candle.">
+<g stroke-width="1.5">
+<g class="cd"><line x1="90" y1="120" x2="90" y2="190"/><rect x="82" y="130" width="16" height="50"/></g>
+<g class="cu"><line x1="140" y1="40" x2="140" y2="175"/><rect x="132" y="50" width="16" height="115"/></g>
+<g class="cu"><line x1="190" y1="30" x2="190" y2="90"/><rect x="182" y="40" width="16" height="40"/></g>
+</g>
+<rect x="70" y="90" width="150" height="30" class="f-teal-d"/><text x="228" y="102" class="f-teal" font-size="10.5">BULL FVG · candle-1 high → candle-3 low</text><text x="228" y="116" class="f-dim" font-size="10">price “owes” a fill here; target or entry zone</text>
+<rect x="70" y="130" width="150" height="50" fill="none" class="s-blue" stroke-width="1.2" stroke-dasharray="4 3"/><text x="228" y="150" class="f-blue" font-size="10.5">BULL ORDER BLOCK · last red candle before displacement</text><text x="228" y="164" class="f-dim" font-size="10">institutions entered here; retest = entry, close below = dead</text>
+<text x="128" y="205" text-anchor="middle" class="f-dim" font-size="10.5">displacement bar &gt; 1.5 × ATR</text>
+<g stroke-width="1.5" transform="translate(470,0)">
+<g class="cu"><line x1="90" y1="50" x2="90" y2="120"/><rect x="82" y="60" width="16" height="50"/></g>
+<g class="cd"><line x1="140" y1="65" x2="140" y2="200"/><rect x="132" y="75" width="16" height="115"/></g>
+<g class="cd"><line x1="190" y1="150" x2="190" y2="210"/><rect x="182" y="160" width="16" height="40"/></g>
+</g>
+<rect x="540" y="120" width="150" height="30" class="f-rose-d"/><text x="698" y="132" class="f-rose" font-size="10.5">BEAR FVG</text><text x="698" y="146" class="f-dim" font-size="10">fade zone above price</text>
+<rect x="540" y="60" width="150" height="50" fill="none" class="s-violet" stroke-width="1.2" stroke-dasharray="4 3"/><text x="698" y="80" class="f-violet" font-size="10.5">BEAR ORDER BLOCK</text><text x="698" y="94" class="f-dim" font-size="10">last green before the drop</text>
+<text x="430" y="228" text-anchor="middle" class="f-dim" font-size="10.5">In the score: price sitting inside a same-side FVG or OB = +1 (“zone” point).</text>
+</svg>
+<figcaption><b>FVG = target and magnet; OB = entry.</b> The Sweep→Shift→Fill entry (“the fill”) is a retest of exactly these boxes after the displacement that created them.</figcaption>
+</figure>
+
+<!-- ============================================================ LIQUIDITY -->
+<h2 id="liq">Liquidity pools &amp; sweeps</h2>
+<p>Untapped swing highs are <b>buy-side liquidity</b> (BSL — short stops and breakout buys sit above them); untapped swing lows are <b>sell-side liquidity</b> (SSL). Pivots within <em>Equal high/low tolerance</em> × ATR of each other merge into an <b>EQH / EQL</b> — a thicker line, because stacked equal highs are the most obvious pool on the chart and the most reliably run. A pool dies when price trades through it (<b>sweep</b>, marked ×), when it ages out, or when it drifts further than <em>Max distance from price</em> — far pools would otherwise wreck the autoscale.</p>
+
+<figure>
+<svg viewBox="0 0 860 260" role="img" aria-label="Equal highs form a buy-side liquidity pool; a wick sweeps through it and the candle closes back below; the engine marks the sweep with an x and the draw on liquidity flips to the sell-side pool below.">
+<g class="s-grid" stroke-width="1"><line x1="40" y1="60" x2="820" y2="60"/><line x1="40" y1="200" x2="820" y2="200"/></g>
+<g stroke-width="1.5">
+<g class="cu"><line x1="100" y1="70" x2="100" y2="150"/><rect x="93" y="80" width="14" height="60"/></g>
+<g class="cd"><line x1="140" y1="72" x2="140" y2="160"/><rect x="133" y="82" width="14" height="60"/></g>
+<g class="cu"><line x1="180" y1="100" x2="180" y2="175"/><rect x="173" y="110" width="14" height="55"/></g>
+<g class="cu"><line x1="220" y1="71" x2="220" y2="130"/><rect x="213" y="80" width="14" height="45"/></g>
+<g class="cd"><line x1="260" y1="90" x2="260" y2="170"/><rect x="253" y="100" width="14" height="60"/></g>
+<g class="cu"><line x1="300" y1="95" x2="300" y2="165"/><rect x="293" y="105" width="14" height="50"/></g>
+<g class="cd"><line x1="340" y1="42" x2="340" y2="150"/><rect x="333" y="90" width="14" height="55"/></g>
+<g class="cd"><line x1="380" y1="130" x2="380" y2="215"/><rect x="373" y="140" width="14" height="65"/></g>
+<g class="cd"><line x1="420" y1="190" x2="420" y2="245"/><rect x="413" y="195" width="14" height="40"/></g>
+</g>
+<g class="s-blue" stroke-width="2" fill="none"><line x1="90" y1="70" x2="345" y2="70"/></g>
+<text x="90" y="62" class="f-blue" font-size="10.5">EQH · buy-side liquidity (short stops above)</text>
+<text x="340" y="36" text-anchor="middle" class="f-rose" font-size="13" font-weight="600">×</text>
+<text x="352" y="48" class="f-rose" font-size="10.5">SWEEP — wick through, close back under</text>
+<g class="s-amber" stroke-width="1.5" stroke-dasharray="4 3" fill="none"><line x1="90" y1="218" x2="560" y2="218"/></g>
+<text x="90" y="234" class="f-amber" font-size="10.5">SSL · sell-side liquidity — now the draw</text>
+<g fill="none" stroke="currentColor" stroke-width="1.2" marker-end="url(#ah)"><path d="M470 100 C470 160 450 200 440 212"/></g>
+<text x="480" y="105" class="f-dim" font-size="10.5">Draw on liquidity: DOWN → SSL</text>
+<text x="600" y="80" class="f-txt" font-size="11" font-weight="500">Dashboard after the sweep</text>
+<g class="f-dim" font-size="10.5"><text x="600" y="100">Last sweep   BSL @ 29,480.00</text><text x="600" y="116">Draw         DOWN → SSL</text><text x="600" y="132">Short score  +1 (recent sweep)</text><text x="600" y="152">Alert: “BSL Swept”</text></g>
+<text x="600" y="185" class="f-dim" font-size="10.5">Sweep + CHoCH within N bars</text><text x="600" y="200" class="f-dim" font-size="10.5">= Strategy Setup 2 (reversal)</text>
+</svg>
+<figcaption><b>A sweep is a question, not an answer.</b> The × tells you stops were run. Direction is confirmed by what happens next — a CHoCH on this chart — and that pairing is what today's 08:55 short was made of.</figcaption>
+</figure>
+
+<div class="callout no"><div class="t">No trade if…</div><p>Price closes beyond the pool and stays there. That's a breakout, not a sweep — the pool was a target, not a trap. Also: a stacked, untouched SSL field below you (dashboard <code>1 BSL / 4 SSL</code>) is a warning for longs; the market often keeps working lower to clear it before the real turn.</p></div>
+
+<!-- ============================================================ LEVELS -->
+<h2 id="levels">Sessions &amp; key levels</h2>
+<p>Every line is styled, toggled, and label-offset from its own row in settings; <em>Hide levels far from price</em> keeps the autoscale honest. Session tracking is live (current session H/L extend as it forms) and previous (last completed session, with its midpoint as an EQ line).</p>
+<div class="tw"><table>
+<tr><th>Level</th><th>Anchor</th><th>Use</th></tr>
+<tr><td>PDH / PDL · PD EQ</td><td>Prior day (D-timeframe H/L, midpoint)</td><td>Invalidation frame and stretch targets. A PDL sweep + reclaim is the cleanest long trigger on the panel.</td></tr>
+<tr><td>PWH / PWL</td><td>Prior week</td><td>Multi-day bias: between them = still inside the weekly range.</td></tr>
+<tr><td>00:00 Open</td><td>Midnight NY</td><td>Premium / discount for the day; dashboard shows ▲prem / ▼disc.</td></tr>
+<tr><td>09:30 Open · Wk Open</td><td>Cash open, Monday open</td><td>Opening-range reference; VWAP-style magnet on retests.</td></tr>
+<tr><td>ONH / ONL</td><td>18:00–09:30 overnight</td><td>The first pools the cash session runs.</td></tr>
+<tr><td>IBH / IBL</td><td>09:30–10:30 initial balance</td><td>Range day if it holds; trend day once broken with displacement.</td></tr>
+<tr><td>Asia / London / NY H, L, EQ</td><td>20:00–00:00 · 02:00–05:00 · 09:30–16:00</td><td>Prev-London L held as the target for both London shorts on 15 Sep.</td></tr>
+<tr><td>Round numbers</td><td><em>Step</em> pts around price</td><td>Optional; NQ respects 50s and 100s.</td></tr>
+</table></div>
+
+<!-- ============================================================ KILL ZONES -->
+<h2 id="kz">Kill zones</h2>
+<p>The engine shades London (02:00–05:00), NY AM (08:30–11:00), NY lunch (12:00–13:30, labelled <em>avoid</em>), and NY PM (13:30–16:00). <em>Require Primary KZ</em> restricts setup labels to London and NY AM; the strategy has its own three toggles. Your own session data says 09:30–10:30 is range-bound more often than not — size down inside the initial balance and let the break of IBH/IBL confirm the trend day.</p>
+
+<!-- ============================================================ DISPLACEMENT -->
+<h2 id="disp">Displacement &amp; volume</h2>
+<p><b>Displacement</b> = a body larger than <em>Displacement ATR Mult</em> × ATR (default 1.2), optionally required to close beyond the prior bar and to agree with delta. It's remembered for <em>Displacement Lookback</em> bars, so an entry can be a pullback after the impulse rather than the impulse itself. <b>Volume spike</b> = volume &gt; <em>Volume Multiplier</em> × its 20-EMA; it scores a point for both sides (conviction, not direction) and can be a hard requirement.</p>
+<div class="callout no"><div class="t">No trade if…</div><p>The move away from the structure break is slow, overlapping, low-volume. That's drift. Reversals built on drift fail; the displacement requirement is what removes them.</p></div>
+
+<!-- ============================================================ DELTA -->
+<h2 id="delta">Delta engine</h2>
+<p>Each chart bar is sliced into lower-timeframe sub-bars (<em>Intrabar resolution</em>, default 1S); closes ≥ opens count as buy volume, the rest as sell. The bar's delta is the difference, Delta % is delta over total. <em>Strong delta threshold</em> (0.6 = 80/20 split) marks ▲▲ / ▼▼. Delta can be required to agree with displacement and with the setup itself.</p>
+<div class="callout tip"><div class="t">Which delta to trust</div><p>Three sources exist in the stack: the engine's 1S estimate, the footprint's real bid×ask split (Premium), and the strategy's 1-minute fallback for backtests. When the footprint is on, prefer it — it's the actual aggressor side. The 1S estimate is a good proxy live and useless on old history, which is why the strategy defaults to 1-minute.</p></div>
+<p><b>Divergence is an exit.</b> Short, price grinding down, latest bar prints strongly positive delta: buyers stepping in against you. Scale into the next FVG rather than waiting for structure to confirm.</p>
+
+<!-- ============================================================ GAMMA -->
+<h2 id="gamma">Gamma / GEX — the regime module</h2>
+<p>Options dealers are on the other side of most of the public's option trades and hedge their exposure in the underlying. How they hedge depends on the sign of their net gamma — and that changes the character of the whole session. This module reads that sign and the strikes where hedging is concentrated, then uses them three ways: regime scoring, entry vetoes, and levels.</p>
+
+<figure>
+<svg viewBox="0 0 860 260" role="img" aria-label="Two panels. Positive gamma: as price rises dealers sell, as it falls they buy, so moves are dampened and walls hold. Negative gamma: as price rises dealers buy, as it falls they sell, so moves are amplified and walls break.">
+<rect x="20" y="20" width="400" height="220" rx="8" class="f-s2"/><rect x="440" y="20" width="400" height="220" rx="8" class="f-s2"/>
+<text x="220" y="46" text-anchor="middle" class="f-teal" font-size="12.5" font-weight="600">POSITIVE γ — above the flip</text>
+<text x="640" y="46" text-anchor="middle" class="f-rose" font-size="12.5" font-weight="600">NEGATIVE γ — below the flip</text>
+<g class="s-grid" stroke-width="1"><line x1="60" y1="140" x2="380" y2="140"/><line x1="480" y1="140" x2="800" y2="140"/></g>
+<text x="60" y="132" class="f-faint" font-size="10">price</text><text x="480" y="132" class="f-faint" font-size="10">price</text>
+<!-- positive: price up -> dealers sell (arrow down) -->
+<g fill="none" stroke="currentColor" stroke-width="1.3" marker-end="url(#ah)"><path d="M120 130 V80"/><path d="M120 150 V200"/></g>
+<text x="130" y="88" class="f-txt" font-size="10.5">price rises</text><text x="130" y="200" class="f-txt" font-size="10.5">price falls</text>
+<g fill="none" class="s-teal" stroke-width="1.6" marker-end="url(#ah)"><path d="M250 80 V125"/><path d="M250 200 V155"/></g>
+<text x="262" y="100" class="f-teal" font-size="10.5">dealers SELL into it</text><text x="262" y="185" class="f-teal" font-size="10.5">dealers BUY the dip</text>
+<text x="220" y="228" text-anchor="middle" class="f-dim" font-size="10.5">hedging fades every push → ranges, pins at walls, mean reversion</text>
+<!-- negative -->
+<g fill="none" stroke="currentColor" stroke-width="1.3" marker-end="url(#ah)"><path d="M540 130 V80"/><path d="M540 150 V200"/></g>
+<text x="550" y="88" class="f-txt" font-size="10.5">price rises</text><text x="550" y="200" class="f-txt" font-size="10.5">price falls</text>
+<g fill="none" class="s-rose" stroke-width="1.6" marker-end="url(#ah)"><path d="M670 125 V80"/><path d="M670 155 V200"/></g>
+<text x="682" y="100" class="f-rose" font-size="10.5">dealers BUY more</text><text x="682" y="185" class="f-rose" font-size="10.5">dealers SELL more</text>
+<text x="640" y="228" text-anchor="middle" class="f-dim" font-size="10.5">hedging chases every move → trends, walls break, expansion</text>
+</svg>
+<figcaption><b>Why the regime matters to a momentum engine.</b> This engine's setups are displacement-and-follow-through trades. Below the flip, dealer hedging supplies the follow-through; above it, the same hedging is selling into your long. That's why negative γ scores a point for both sides and positive γ arms the pin veto.</figcaption>
+</figure>
+
+<h3>The four levels</h3>
+<div class="tw"><table>
+<tr><th>Level</th><th>Definition</th><th>How the engine uses it</th></tr>
+<tr><td>Gamma flip / HVL</td><td>Spot where net dealer GEX changes sign</td><td>Regime line. Cross alerts. Above = positive, below = negative.</td></tr>
+<tr><td>Call wall (1, 2)</td><td>Strikes with the largest call OI above/around spot</td><td>Resistance in positive γ; magnet then breakout in negative γ. Pin veto for longs; room test for longs.</td></tr>
+<tr><td>Put wall (1, 2)</td><td>Strikes with the largest put OI</td><td>Support in positive γ; the shelf that breaks in negative γ. Pin veto for shorts; room test for shorts.</td></tr>
+<tr><td>Zero γ / custom ×2</td><td>Anything your provider names (0DTE pin, vol trigger)</td><td>Drawn and used as walls; you name them.</td></tr>
+</table></div>
+
+<h3>Gates and scoring</h3>
+<ul>
+  <li><b>Pin veto</b> — in positive γ, with price within <em>Magnet zone</em> ticks of a wall, the setup into that wall is vetoed (a long pinned under a call wall is buying into the hedge). Below the flip the veto lifts: walls break there.</li>
+  <li><b>Room test</b> — the nearest wall in the trade's direction must be at least TP away. No wall entered, no constraint. <em>Use OI walls for this</em>; the engine's 1-point volume walls sit too close and veto everything (that's the <code>L ✕ S ✕ no room</code> in the panel above).</li>
+  <li><b>Negative-γ score</b> — +1 to both sides below the flip, the way a volume spike is. Max score becomes 9.</li>
+  <li><b>Magnet</b> — a wall within the magnet zone gets a thicker line and <code>◀ PIN</code> in its label; the wall row brightens; alerts fire on first touch.</li>
+</ul>
+
+<!-- ============================================================ CHAIN -->
+<h2 id="chain">The option chain — where the levels come from</h2>
+<p>The chain is one row per strike: calls on the left, puts on the right, each with open interest (contracts alive), volume (traded today), IV and greeks. Dealer gamma exposure per contract is <code>OI × gamma × spot² × 0.01 × 100</code> — the dollars of underlying the dealer book must trade for a 1 % move. Calls count positive, puts negative (the naive dealer-long-calls / dealer-short-puts assumption every free GEX tool uses).</p>
+
+<figure>
+<svg viewBox="0 0 860 330" role="img" aria-label="Annotated option chain for QQQ: call open interest column, strike column, put open interest column; 730 and 720 have the largest call OI and become call walls; 705 and 700 have the largest put OI and become put walls; the flip sits where cumulative net GEX crosses zero near 709.">
+<rect x="40" y="30" width="520" height="24" class="f-s3"/>
+<g class="f-dim" font-size="10.5" font-weight="500"><text x="70" y="46">call vol</text><text x="150" y="46">call OI</text><text x="250" y="46">strike</text><text x="340" y="46">put OI</text><text x="430" y="46">put vol</text><text x="505" y="46">net GEX</text></g>
+<g font-size="11" class="f-txt">
+<text x="70" y="76">8.3K</text><text x="150" y="76">8.3K</text><text x="250" y="76" font-weight="600">730</text><text x="340" y="76">0</text><text x="430" y="76">4</text><text x="505" y="76">+3M</text>
+<text x="70" y="100">1.5K</text><text x="150" y="100">1.5K</text><text x="250" y="100">725</text><text x="340" y="100">43</text><text x="430" y="100">1.6K</text><text x="505" y="100">+2M</text>
+<text x="70" y="124">186K</text><text x="150" y="124">9.8K</text><text x="250" y="124" font-weight="600">720</text><text x="340" y="124">1.3K</text><text x="430" y="124">37.9K</text><text x="505" y="124">+15M</text>
+<text x="70" y="148">180K</text><text x="150" y="148">3.4K</text><text x="250" y="148">715</text><text x="340" y="148">8.4K</text><text x="430" y="148">89K</text><text x="505" y="148">−19M</text>
+<text x="70" y="172">254K</text><text x="150" y="172">1.8K</text><text x="250" y="172">710</text><text x="340" y="172">15.8K</text><text x="430" y="172">159K</text><text x="505" y="172">−79M</text>
+<text x="70" y="196">325K</text><text x="150" y="196">1.8K</text><text x="250" y="196" font-weight="600">705</text><text x="340" y="196">17.4K</text><text x="430" y="196">385K</text><text x="505" y="196">−1,725M</text>
+<text x="70" y="220">2.6K</text><text x="150" y="220">286</text><text x="250" y="220" font-weight="600">700</text><text x="340" y="220">7.0K</text><text x="430" y="220">86K</text><text x="505" y="220">−99M</text>
+</g>
+<rect x="40" y="62" width="520" height="20" fill="none" class="s-rose" stroke-width="1.2" rx="3"/><text x="580" y="76" class="f-rose" font-size="10.5">CALL WALL — largest call OI</text>
+<rect x="40" y="110" width="520" height="20" fill="none" class="s-rose" stroke-width="1.2" rx="3" stroke-dasharray="4 3"/><text x="580" y="124" class="f-rose" font-size="10.5">CALL WALL 2</text>
+<rect x="40" y="182" width="520" height="20" fill="none" class="s-teal" stroke-width="1.2" rx="3"/><text x="580" y="196" class="f-teal" font-size="10.5">PUT WALL — largest put OI, −1.7B GEX</text>
+<rect x="40" y="206" width="520" height="20" fill="none" class="s-teal" stroke-width="1.2" rx="3" stroke-dasharray="4 3"/><text x="580" y="220" class="f-teal" font-size="10.5">PUT WALL 2</text>
+<g class="s-amber" stroke-width="1.5" stroke-dasharray="5 3" fill="none"><line x1="40" y1="136" x2="560" y2="136"/></g><text x="580" y="140" class="f-amber" font-size="10.5">γ FLIP 708.8 — net GEX changes sign</text>
+<text x="40" y="262" class="f-dim" font-size="10.5">Spot 704.9, below the flip → NEGATIVE regime. Walls by OI (what traders quote), not gamma-weighted — gamma peaks at the money</text>
+<text x="40" y="278" class="f-dim" font-size="10.5">so gamma-weighting collapses every wall onto ATM for 0DTE. Volume columns are what TradingView serves to Pine; OI columns are what the gex tool serves.</text>
+<text x="40" y="308" class="f-faint" font-size="10">QQQ 15 Sep 2026, 0DTE, 13:51 ET · CBOE delayed</text>
+</svg>
+<figcaption><b>Reading the chain into levels.</b> Walls are the heaviest-OI strikes each side; the flip is where the signed sum of gamma exposure crosses zero when you re-price every contract at hypothetical spots. Both come out of the gex tool; the chain UI in TradingView shows the same OI columns if you want to eyeball them.</figcaption>
+</figure>
+
+<figure>
+<svg viewBox="0 0 860 280" role="img" aria-label="Net dealer gamma exposure by strike as a bar chart: large negative bars at 705 and 700 (put walls), small positive bars at 720 and 730 (call walls), with the zero line and the flip marked near 709 and spot at 705.">
+<g class="s-grid" stroke-width="1"><line x1="70" y1="40" x2="820" y2="40"/><line x1="70" y1="100" x2="820" y2="100"/><line x1="70" y1="220" x2="820" y2="220"/></g>
+<line x1="70" y1="100" x2="820" y2="100" stroke="currentColor" stroke-width="1.2"/>
+<g class="f-faint" font-size="10" text-anchor="end"><text x="64" y="44">+50M</text><text x="64" y="104">0</text><text x="64" y="224">−200M</text></g>
+<!-- bars: strikes 697..733 every 1, x = 90 + (k-697)*20 ; scale 60px per 50M above, 120px per 200M below = 0.6px/M -->
+<g class="f-rose"><rect x="270" y="100" width="12" height="4"/><rect x="310" y="100" width="12" height="10"/><rect x="330" y="100" width="12" height="12"/><rect x="350" y="100" width="12" height="48"/><rect x="230" y="100" width="12" height="9"/><rect x="250" y="100" width="12" height="7"/></g>
+<g class="f-teal"><rect x="150" y="100" width="12" height="60"/><rect x="170" y="100" width="12" height="43"/><rect x="190" y="100" width="12" height="130"/><rect x="210" y="100" width="12" height="104"/><rect x="130" y="100" width="12" height="18"/><rect x="110" y="100" width="12" height="12"/></g>
+<g class="f-teal"><rect x="370" y="88" width="12" height="12"/><rect x="390" y="90" width="12" height="10"/><rect x="410" y="94" width="12" height="6"/><rect x="530" y="86" width="12" height="14"/><rect x="610" y="90" width="12" height="10"/><rect x="730" y="94" width="12" height="6"/></g>
+<text x="196" y="246" text-anchor="middle" class="f-teal" font-size="10.5" font-weight="600">705</text><text x="196" y="258" text-anchor="middle" class="f-dim" font-size="10">−1.7B (clipped)</text>
+<text x="116" y="246" text-anchor="middle" class="f-txt" font-size="10.5">700</text><text x="356" y="246" text-anchor="middle" class="f-txt" font-size="10.5">710</text><text x="536" y="246" text-anchor="middle" class="f-txt" font-size="10.5">720</text><text x="736" y="246" text-anchor="middle" class="f-txt" font-size="10.5">730</text>
+<g class="s-amber" stroke-width="1.5" stroke-dasharray="5 3" fill="none"><line x1="326" y1="30" x2="326" y2="230"/></g><text x="332" y="34" class="f-amber" font-size="10.5">γ FLIP 708.8</text>
+<g class="s-dim" stroke-width="1.5" fill="none"><line x1="248" y1="30" x2="248" y2="230"/></g><text x="242" y="34" text-anchor="end" class="f-dim" font-size="10.5">spot 704.9</text>
+<text x="600" y="60" class="f-dim" font-size="10.5">above 0: dealers long γ → fade</text><text x="600" y="150" class="f-dim" font-size="10.5">below 0: dealers short γ → trend</text>
+</svg>
+<figcaption><b>The GEX profile is the regime map.</b> The bars are net dealer gamma per strike; the flip is the crossing when you sum them across a moving spot. Price below the flip with the biggest bar directly under it (705) is the shape of a day where a break of the put wall accelerates rather than bounces.</figcaption>
+</figure>
+
+<h3>Chain vol scan (inside the engine)</h3>
+<p>TradingView does not expose option OI to Pine (probed: the contract resolves, the <code>_OI</code> companion does not). So the engine's scan requests each contract's daily <b>volume</b> around ATM, ranks strikes by it, and computes a volume-weighted flip with a flat IV. It fills any gamma box left at 0 and draws a profile to the right of price. Read it as <em>today's flow</em>, not positioning: heavy-volume strikes are where the day's fight is; OI walls are where the book is.</p>
+<div class="tw"><table>
+<tr><th>Setting</th><th>Meaning</th></tr>
+<tr><td>Chain root · Scale via</td><td>OPRA root to scan (QQQ for MNQ/NQ, SPY/SPXW for MES/ES) and the underlying used to scale strikes to the chart. On a QQQ chart, turn <em>Scale via</em> off.</td></tr>
+<tr><td>Expiry YYMMDD</td><td>Blank = today until 16:00 ET, then next weekday. Type it on holidays.</td></tr>
+<tr><td>Strike step · Strikes each side · Centre</td><td>Scan geometry, locked at load. Step 2 or 5 widens the band without spending requests.</td></tr>
+<tr><td>Strike format</td><td>Decimal (<code>709.0</code>) is TradingView's own form; OCC is the padded fallback.</td></tr>
+<tr><td>IV % for gamma</td><td>Only for the volume-based flip; irrelevant once the flip box is filled from the gex tool.</td></tr>
+<tr><td>Manual levels are in chain units</td><td>ON: your boxes are QQQ prices and get multiplied by the MNQ/QQQ ratio. OFF: you typed chart prices.</td></tr>
+</table></div>
+
+<!-- ============================================================ GEX TOOL -->
+<h2 id="gextool">The gex tool</h2>
+<pre><code>python -m src.app gex QQQ              # next expiry (0DTE until 16:00 ET)
+python -m src.app gex QQQ -e all       # every listed expiry — the positioning view
+python -m src.app gex QQQ -e week      # expiries inside 7 days
+python -m src.app gex SPX -s 6540      # index chain, also print levels scaled to ES 6540
+python -m src.app gex QQQ --rank gex   # gamma-weighted walls (collapses to ATM on 0DTE)
+/gex QQQ all                           # same, from Telegram</code></pre>
+<pre><code>GEX  QQQ  spot 704.86   as of 2026-09-15 13:51 ET   [Tue 15 Sep]
+regime  NEGATIVE GAMMA - hedging chases moves, walls break
+net GEX -2,884.7M   calls +1,264.4M   puts -4,149.1M   OI C/P 86.9K / 143.1K  (P/C 1.65)
+
+   strike   call OI    put OI  call vol   put vol    net GEX
+   710.00      8.5K     15.8K    186.0K     37.9K     -79.0M  CALL WALL  PUT WALL 2
+   709.00      2.2K     11.4K    179.6K     89.3K    -161.4M
+                                                              -- GAMMA FLIP 708.84 --
+   705.00      1.8K     17.4K    325.3K    384.7K  -1,725.0M  PUT WALL  &lt;- spot
+   700.00       286      7.0K      2.6K     85.6K     -98.8M
+
+PASTE INTO PINE  (Gamma / GEX group, manual boxes - units: QQQ)
+  Gamma flip / HVL       708.84
+  Call wall              710.00
+  Call wall 2            715.00
+  Put wall               705.00
+  Put wall 2             710.00</code></pre>
+<p><b>Reading it.</b> Header: spot, feed time (converted from CBOE's UTC), expiries. Regime line. Totals and put/call OI ratio (&gt; 1.3 = put-heavy book). Table: OI and volume per strike, net GEX, wall tags, flip line. Paste block: the five numbers, QQQ units.</p>
+<p><b>Which expiry.</b> <code>next</code> is the 0DTE view — the pin and the walls for <em>today</em>. <code>all</code> aggregates the whole book — the levels SpotGamma-style services quote, more stable, wider apart. Run both pre-market; if they agree on a wall it's a real one.</p>
+<div class="callout tip"><div class="t">Interpretation on 15 Sep</div><p>Spot sat on the put wall (705, 17.4K OI, −1.7B) four points below the flip. Negative regime, so a loss of 705 opens 703–700 rather than bouncing, and 710 (call wall = put wall 2, a straddle strike) is the pivot that flips the regime if reclaimed. That is exactly what the engine's gates encode: shorts have room to 700, longs are gated until the flip is back.</p></div>
+
+<!-- ============================================================ SIGNAL -->
+<h2 id="signal">Signal engine — the score and the label</h2>
+<p>Two counters run every bar. Each component is worth one point and most are symmetric. A label prints when the count clears 4 <em>and</em> every hard gate passes.</p>
+<div class="tw"><table>
+<tr><th>#</th><th>Long point</th><th>Short point</th><th>Module</th></tr>
+<tr><td>1</td><td>1H EMA21 &gt; EMA50</td><td>1H EMA21 &lt; EMA50</td><td>HTF trend</td></tr>
+<tr><td>2</td><td>Structure bias bullish</td><td>bearish</td><td>Structure</td></tr>
+<tr><td>3</td><td>Close &gt; VWAP</td><td>Close &lt; VWAP</td><td>Core</td></tr>
+<tr><td>4</td><td>RSI 50–75</td><td>RSI 25–50</td><td>Core</td></tr>
+<tr><td>5</td><td>Inside bull FVG or OB</td><td>Inside bear FVG or OB</td><td>Zones</td></tr>
+<tr><td>6</td><td colspan="2">Volume spike (both sides)</td><td>Volume</td></tr>
+<tr><td>7</td><td>Delta &gt; 0</td><td>Delta &lt; 0</td><td>Delta</td></tr>
+<tr><td>8</td><td>SSL swept within N bars</td><td>BSL swept within N bars</td><td>Liquidity (optional)</td></tr>
+<tr><td>9</td><td colspan="2">Negative-γ regime (both sides)</td><td>Gamma (optional)</td></tr>
+</table></div>
+<p><b>Hard gates for a LONG label:</b> score ≥ 4 · in London or NY AM (if required) · volume spike (if required) · bull displacement within lookback (if required) · delta agrees (if required) · structure bias bullish · 1H bullish · gamma gate open. Mirror for shorts. The label shows the score and R:R; alerts <em>Long Setup / Short Setup</em> fire on the same bar.</p>
+
+<!-- ============================================================ FOOTPRINT -->
+<div class="part">Part 3 · Footprint Imbalance Strategy v1.0</div>
+<h2 id="fp">Footprint anatomy</h2>
+<p>A footprint splits each bar into price rows (<em>Ticks per row</em>, 4 = 1 point on MNQ) and, in each row, separates volume that traded on the <b>bid</b> (aggressive sellers hitting bids) from volume on the <b>ask</b> (aggressive buyers lifting offers). <code>request.footprint()</code> hands the script every row with both numbers plus the bar's POC, value area and delta. It is the only place in the stack where the aggressor side is measured rather than estimated.</p>
+
+<figure>
+<svg viewBox="0 0 860 330" role="img" aria-label="A single footprint bar drawn as rows of bid and ask volume. A diagonal comparison shows a buy imbalance where a row's ask volume is more than three times the bid volume one row below; the point of control row is highlighted; the top row has volume on both sides, marking an unfinished auction.">
+<g class="f-s3"><rect x="120" y="40" width="200" height="248" rx="4"/></g>
+<line x1="220" y1="40" x2="220" y2="288" class="s-grid" stroke-width="1"/>
+<g class="f-dim" font-size="10.5" font-weight="500"><text x="170" y="32" text-anchor="middle">SELL (bid)</text><text x="270" y="32" text-anchor="middle">BUY (ask)</text></g>
+<g class="f-faint" font-size="10" text-anchor="end"><text x="112" y="62">29,296</text><text x="112" y="93">29,295</text><text x="112" y="124">29,294</text><text x="112" y="155">29,293</text><text x="112" y="186">29,292</text><text x="112" y="217">29,291</text><text x="112" y="248">29,290</text><text x="112" y="279">29,289</text></g>
+<g class="s-grid" stroke-width="1"><line x1="120" y1="71" x2="320" y2="71"/><line x1="120" y1="102" x2="320" y2="102"/><line x1="120" y1="133" x2="320" y2="133"/><line x1="120" y1="164" x2="320" y2="164"/><line x1="120" y1="195" x2="320" y2="195"/><line x1="120" y1="226" x2="320" y2="226"/><line x1="120" y1="257" x2="320" y2="257"/></g>
+<rect x="120" y="164" width="200" height="31" class="f-amber-d"/>
+<g font-size="12" class="f-txt" text-anchor="middle">
+<text x="170" y="60">12</text><text x="270" y="60">9</text>
+<text x="170" y="91">38</text><text x="270" y="91">412</text>
+<text x="170" y="122">95</text><text x="270" y="122">380</text>
+<text x="170" y="153">61</text><text x="270" y="153">297</text>
+<text x="170" y="184">240</text><text x="270" y="184">255</text>
+<text x="170" y="215">310</text><text x="270" y="215">140</text>
+<text x="170" y="246">188</text><text x="270" y="246">52</text>
+<text x="170" y="277">44</text><text x="270" y="277">0</text>
+</g>
+<g fill="none" class="s-teal" stroke-width="1.8" marker-end="url(#ah)"><path d="M186 120 L252 94"/></g>
+<rect x="238" y="78" width="66" height="26" fill="none" class="s-teal" stroke-width="1.5" rx="3"/>
+<text x="340" y="86" class="f-teal" font-size="11" font-weight="600">BUY IMBALANCE</text><text x="340" y="101" class="f-dim" font-size="10.5">ask 412 vs bid 38 one row below → 10.8× (≥ 3×)</text>
+<text x="340" y="115" class="f-dim" font-size="10.5">compared diagonally: buyers lifting here beat</text><text x="340" y="129" class="f-dim" font-size="10.5">sellers hitting at the price they'd have sold into</text>
+<text x="340" y="182" class="f-amber" font-size="11" font-weight="600">POC · 29,292</text><text x="340" y="196" class="f-dim" font-size="10.5">highest-volume row; value area = 70 % around it</text>
+<rect x="120" y="40" width="200" height="31" fill="none" class="s-amber" stroke-width="1.2" rx="3" stroke-dasharray="4 3"/>
+<text x="340" y="56" class="f-amber" font-size="11" font-weight="600">UNFINISHED AUCTION</text><text x="340" y="70" class="f-dim" font-size="10.5">top row printed on both sides (12 / 9) → revisit likely</text>
+<text x="340" y="272" class="f-dim" font-size="10.5">bottom row 44 / 0 → finished auction at the low</text>
+<text x="340" y="240" class="f-txt" font-size="11" font-weight="500">Bar delta = Σ ask − Σ bid = +557 (+29 %)</text>
+</svg>
+<figcaption><b>One bar, eight rows.</b> The diagonal test is the whole idea: an aggressive buyer at 29,295 is compared with the passive seller who would have absorbed him one tick lower. When the buyer wins by 3:1 the row is imbalanced. Sell imbalances compare a row's bid volume with the ask one row <em>above</em>.</figcaption>
+</figure>
+
+<!-- ============================================================ IMBALANCES -->
+<h2 id="imb">Imbalances, stacks, and zones</h2>
+<p>Every confirmed bar the script walks the rows, dots each imbalanced row on the chart (hover for the numbers), and lists them in the panel. A run of <em>Rows to form a zone</em> (3) consecutive same-side imbalances is a <b>stacked imbalance</b> — the footprint signature of initiative institutional buying or selling — and becomes a box that extends right until price <b>closes</b> through it or it ages out.</p>
+
+<figure>
+<svg viewBox="0 0 860 260" role="img" aria-label="A bar prints three consecutive buy-imbalanced rows; the script draws a support zone across them; later price pulls back into the zone, holds with positive delta, and closes above it — the Setup A long retest — with the stop under the zone.">
+<g class="s-grid" stroke-width="1"><line x1="40" y1="60" x2="820" y2="60"/><line x1="40" y1="200" x2="820" y2="200"/></g>
+<rect x="150" y="120" width="560" height="36" class="f-teal-d"/><text x="156" y="132" class="f-teal" font-size="10" font-weight="600">STK+3 · stacked buy imbalances · support</text>
+<g stroke-width="1.5">
+<g class="cu"><line x1="130" y1="70" x2="130" y2="190"/><rect x="123" y="80" width="14" height="100"/></g>
+<g class="cu"><line x1="180" y1="50" x2="180" y2="100"/><rect x="173" y="60" width="14" height="30"/></g>
+<g class="cd"><line x1="220" y1="55" x2="220" y2="110"/><rect x="213" y="62" width="14" height="40"/></g>
+<g class="cd"><line x1="260" y1="90" x2="260" y2="140"/><rect x="253" y="95" width="14" height="35"/></g>
+<g class="cd"><line x1="300" y1="115" x2="300" y2="165"/><rect x="293" y="120" width="14" height="30"/></g>
+<g class="cu"><line x1="340" y1="98" x2="340" y2="162"/><rect x="333" y="105" width="14" height="45"/></g>
+<g class="cu"><line x1="380" y1="60" x2="380" y2="115"/><rect x="373" y="70" width="14" height="40"/></g>
+</g>
+<g class="f-teal" font-size="12" text-anchor="middle"><text x="146" y="128">•</text><text x="146" y="140">•</text><text x="146" y="152">•</text></g>
+<text x="60" y="230" class="f-dim" font-size="10.5">zone bar: 3 buy rows 29,240–29,243, closed green (initiative, not absorption)</text>
+<g fill="none" class="s-teal" stroke-width="1.4" marker-end="url(#ah)"><path d="M340 40 V96"/></g>
+<text x="348" y="46" class="f-teal" font-size="10.5" font-weight="600">SETUP A · retest long</text>
+<text x="348" y="60" class="f-dim" font-size="10.5">low into the zone (≤ 8 ticks overshoot), delta ≥ 0, close back above</text>
+<g class="s-rose" stroke-width="1.2" stroke-dasharray="4 3" fill="none"><line x1="150" y1="170" x2="420" y2="170"/></g><text x="426" y="174" class="f-rose" font-size="10.5">stop: zone bottom − 4 ticks</text>
+<g class="s-teal" stroke-width="1.2" stroke-dasharray="4 3" fill="none"><line x1="330" y1="46" x2="420" y2="46"/></g>
+<text x="560" y="90" class="f-dim" font-size="10.5">Zone dies on a close below its bottom,</text><text x="560" y="104" class="f-dim" font-size="10.5">or after Zone max age bars.</text>
+<text x="560" y="130" class="f-dim" font-size="10.5">Panel · Live zones: 1 support / 4 resistance</text>
+</svg>
+<figcaption><b>Initiative, then the test.</b> The 29,240 STK+7 on 15 Sep held the 12:00 and 13:35 lows exactly this way. <em>Zone bar must close in its direction</em> filters out stacks inside a bar that still closed red — those are absorption (someone selling into the buyers), the opposite meaning.</figcaption>
+</figure>
+
+<div class="callout fp"><div class="t">Min row volume</div><p>A 3-vs-0 print is technically an imbalance and means nothing. Set <em>Min row volume</em> to a few dozen contracts on MNQ 5m so only rows with real participation qualify.</p></div>
+
+<!-- ============================================================ FP SETUPS -->
+<h2 id="fpsetups">Footprint setups</h2>
+<div class="cards">
+  <div class="card"><h4 class="up">A · Zone retest (continuation)</h4><p>Price returns to a live stacked zone from an earlier bar, pokes no more than <em>Overshoot tolerance</em> through its far side, the bar's delta agrees with the zone, it closes back outside, and it's on the VWAP side (optional). Stop beyond the zone + buffer, target 2R. Precedence over B when both fire.</p></div>
+  <div class="card"><h4 class="dn">B · Absorption reversal</h4><p>New <em>Extreme lookback</em>-bar high on delta ≥ <em>Min |delta|/volume</em> of the bar (buyers were the aggressor) that still closes in the bottom third: the buying was absorbed and is now trapped. Short, stop over the high. Optional: the top row must be a finished auction. Mirror for longs at lows.</p></div>
+</div>
+<p>Both fire only on confirmed bars, inside the <em>session window</em> (08:30–11:30 default), under the daily cap, flat. Fills at the next open; MNQ commission and one tick of slippage are in the strategy header; contracts come from <em>Risk per trade</em> ÷ (stop distance × point value), capped.</p>
+<div class="callout no"><div class="t">No trade if…</div><p>The zone was formed on the current bar (needs <em>Min bars since zone formed</em>), the bar closed through the zone instead of back out of it, or delta went against the zone on the retest — that's a zone being run over, and the box will be deleted on the close anyway.</p></div>
+
+<!-- ============================================================ STRATEGY -->
+<div class="part">Part 4 · Claude Session Strategy v1.0</div>
+<h2 id="css">What it trades</h2>
+<p>The engine's read, as orders. Two setups share one risk model.</p>
+<div class="tw"><table>
+<tr><th></th><th>Setup 1 · Momentum</th><th>Setup 2 · Sweep reversal</th></tr>
+<tr><td>Trigger</td><td>Score ≥ <em>Min score</em> (5 of 9)</td><td>Pool swept, then CHoCH within <em>N bars</em> (6)</td></tr>
+<tr><td>Direction filters</td><td>Structure bias <b>and</b> 1H trend agree</td><td>None — a reversal is countertrend by design</td></tr>
+<tr><td>Requirements</td><td>Kill zone, volume spike, displacement in lookback, delta agrees, footprint stack (score or require), γ gates</td><td>Kill zone, delta agrees, γ gates</td></tr>
+<tr><td>Stop</td><td>ATR × <em>Stop mult</em> (2)</td><td>Beyond the sweep wick + buffer, or ATR stop if wider</td></tr>
+<tr><td>Target</td><td colspan="2"><em>Target (R)</em> = 2 · optional break-even at <em>R</em></td></tr>
+<tr><td>Example (15 Sep)</td><td>03:20, 04:05, 10:00 shorts</td><td>08:55 short (BSL sweep 29,480 → CHoCH−)</td></tr>
+</table></div>
+<p><b>Score of 9</b>: 1H · structure · VWAP · RSI · volume · delta (footprint bid×ask when available, LTF fallback) · sweep · negative-γ · <b>footprint stack on the signal bar or the one before</b>. The zone point from the engine (FVG/OB) is replaced by the stack point — the footprint is the better “are institutions here” test.</p>
+<p><b>Gamma</b> here is manual-only (the OI numbers, scaled via QQQ) so the room test is measured against real walls, and the chain scan's 26 requests aren't spent.</p>
+<div class="dash">
+  <div class="r h">CLAUDE STRATEGY v1 · MNQZ2026 · 5</div>
+  <div class="r"><span class="k">Session</span><span class="up">NY AM 1/4</span></div>
+  <div class="r"><span class="k">1H / structure</span><span class="dn">BEAR / BEAR</span></div>
+  <div class="r"><span class="k">Long / Short</span><span class="dn">2 / 6 (min 5)</span></div>
+  <div class="r"><span class="k">Delta</span><span class="dn">−1,240 fp</span></div>
+  <div class="r"><span class="k">FP stack</span><span class="dn">SELL ×4</span></div>
+  <div class="r"><span class="k">Sweep</span><span class="dn">BSL 29480.00</span></div>
+  <div class="r"><span class="k">γ regime</span><span class="dn">NEGATIVE — trend</span></div>
+  <div class="r"><span class="k">Gate</span><span>L ✓ S ✓</span></div>
+  <div class="r"><span class="k">Position</span><span class="dn">SHORT 1</span></div>
+</div>
+
+<h2 id="backtest">Backtesting it honestly</h2>
+<ul>
+  <li><b>Trade count first.</b> Under 30 trades, no conclusion. Footprint data may only exist for recent bars — if <em>Footprint</em> is on and the tester shows a handful of trades, the history is the limit, not the edge. Run with footprint off for the long sample, on for the recent one.</li>
+  <li><b>Don't tune what's convention.</b> 300 % / 3 rows, 2 × ATR, 2R, RSI 50 line — leave them. The parameters worth testing: <em>Min score</em> (4 vs 5 vs 6), <em>Ticks per row</em> (4 vs 8 on 5m), NY PM on/off, break-even at 1R.</li>
+  <li><b>Split the two setups.</b> Toggle Setup 2 off and compare. If REV subtracts, it's not adding edge on your symbol — keep it as a manual pattern, not an automatic order.</li>
+  <li><b>Intrabar delta = 1-minute</b> for backtests. 1-second data covers days, not months, and old bars would score differently from new ones.</li>
+  <li><b>Walk forward.</b> Tune on the first 70 %, judge on the last 30 %. Profit factor above 3 on a simple strategy is a fit, not a find.</li>
+</ul>
+
+<!-- ============================================================ PLAYBOOK -->
+<div class="part">Part 5 · Playbook</div>
+<h2 id="ssf">Sweep → Shift → Fill, on these tools</h2>
+<p>The field manual's seven steps, each mapped to the row or drawing that confirms it. If a step doesn't confirm, the instruction is unchanged: no trade.</p>
+<ol class="steps">
+  <li><b>Identify the level</b> Engine: Next BSL / SSL rows, EQH/EQL lines, PDH/PDL, session H/L, ONH/ONL. Gamma: a wall is a level too — in positive γ it's where the sweep will be faded. <em>No level, no setup.</em></li>
+  <li><b>The sweep</b> Engine marks it (×, <em>Last sweep</em> row, alert). Footprint: the sweep bar should show an unfinished auction or a sell imbalance at the top for a short — stops ran into passive sellers. <em>Close back inside, or it's a breakout.</em></li>
+  <li><b>Structure shift</b> Engine prints CHoCH on the close that breaks the counter-swing. Strategy Setup 2 needs it within N bars of the sweep.</li>
+  <li><b>Displacement</b> Engine: Displacement row BULL/BEAR, body &gt; 1.2 × ATR, Vol Ratio &gt; 1.3×. Footprint: stacked imbalances inside the displacement bar are the strongest form of it.</li>
+  <li><b>Entry — the fill</b> Retest of the FVG/OB the displacement left, or of the footprint stack box. Delta on the retest bar must agree. Positive γ: the fill works because dealers fade the retest with you; negative γ: enter closer to the break, the retest may not come.</li>
+  <li><b>Stop</b> A few ticks beyond the sweep wick (Setup 2) or the zone (footprint A) — never the round level.</li>
+  <li><b>Target — the draw</b> Opposite pool (Draw on liquidity row), next FVG, or the next γ wall. Gate row says whether there's room; if not, it's a scalp or nothing.</li>
+</ol>
+
+<h2 id="regime">Regime playbooks</h2>
+<div class="cards">
+  <div class="card"><h4 class="up">Positive γ — fade the walls</h4><p>Dealers sell rallies and buy dips. Take profit into walls; don't chase breaks of them (they're usually the sweep, not the move). Pin veto is armed. Prefer Setup 2 reversals and footprint absorption (B). Ranges hold; the flip is the line that turns it into a trend day.</p></div>
+  <div class="card"><h4 class="dn">Negative γ — trade the trend</h4><p>Dealers chase. Momentum setups get follow-through; walls break and become targets rather than fades. Both scores get a point. Prefer Setup 1 and footprint retests (A) in the trend direction. Holding through a wall is allowed; fading one is not.</p></div>
+  <div class="card"><h4 class="am">At the flip</h4><p>The regime changes on a close through it. Cross alerts fire. Within the magnet zone of the flip, treat it as a wall: don't initiate into it; wait for the side to be decided.</p></div>
+  <div class="card"><h4>No flip set</h4><p>Regime reads <em>no flip set</em>, gates open, no γ point. The engine degrades gracefully — the levels layer just isn't there. Run the gex tool.</p></div>
+</div>
+
+<h2 id="symmetry">Long / short symmetry</h2>
+<div class="tw"><table>
+<tr><th>Concept</th><th>Short reads</th><th>Long reads</th></tr>
+<tr><td>Structure event</td><td>BOS down / CHoCH−</td><td>BOS up / CHoCH+</td></tr>
+<tr><td>Precondition sweep</td><td>BSL taken (×, Last sweep BSL)</td><td>SSL taken</td></tr>
+<tr><td>Delta gate</td><td>&lt; 0, ▼▼ preferred</td><td>&gt; 0 — consider a higher bar; up-moves on MNQ are choppier</td></tr>
+<tr><td>Footprint</td><td>Sell stack; absorption at a high (trapped buyers)</td><td>Buy stack; absorption at a low (trapped sellers)</td></tr>
+<tr><td>Gamma veto</td><td>Pinned above a put wall in +γ; no room to the put wall</td><td>Pinned under a call wall in +γ; no room to the call wall</td></tr>
+<tr><td>Draw on liquidity</td><td>DOWN → SSL</td><td>UP → BSL</td></tr>
+<tr><td>Fill zone</td><td>Bear OB / bear FVG / sell stack</td><td>Bull OB / bull FVG / buy stack</td></tr>
+<tr><td>Target</td><td>Next SSL, PDL, put wall</td><td>Next BSL, PDH, call wall</td></tr>
+<tr><td>HTF override</td><td colspan="2">If 1H disagrees, it's a scalp to the nearest FVG — not a full-target hold</td></tr>
+</table></div>
+
+<h2 id="examples">Worked examples — 15 Sep 2026, MNQ 5m</h2>
+<p>Context: 1H bearish all day; negative γ all session (never reclaimed the flip ≈ 29,336 from the OI scan); ATR 13 overnight, 19 in the NY AM.</p>
+
+<div class="ex"><div class="hd"><b>1 · 03:20 London momentum short</b><span class="res up">+53 pts · TP hit 03:50</span></div>
+<ul><li>CHoCH− at 03:10 flipped structure bearish; below VWAP; London KZ; negative-γ point → Score 6/9</li><li>Entry ~29,375 · stop 29,401 (2 × ATR) · target 29,322 (2R)</li><li>Confirmation: bear displacement bar, delta ▼, Draw DOWN → SSL (prev-London L 29,231 as the draw)</li></ul></div>
+<div class="ex"><div class="hd"><b>2 · 04:05 London continuation short</b><span class="res up">+53 pts · TP hit 04:20 (low printed 29,232 = prev London L)</span></div>
+<ul><li>Second displacement leg; score 5/9 then 6/9 on consecutive bars</li><li>Lesson: in negative γ the second leg pays as well as the first — no wall to fade it</li></ul></div>
+<div class="ex"><div class="hd"><b>3 · 08:55 NY AM short after BSL sweep — the best trade of the day</b><span class="res up">+78 pts · TP hit 09:45</span></div>
+<ul><li>× at 29,480: buy-side liquidity taken (short stops run), close back under. Score 5/9 with the sweep point</li><li>Entry ~29,445 · stop 29,484 (just above the sweep wick — the field manual's rule) · target 29,367</li><li>Survived the 09:30 spike to 29,440 by 44 pts; CHoCH− at 09:45 confirmed direction and hit the target</li><li>This is Setup 2 in the strategy: sweep, then shift within 6 bars</li></ul></div>
+<div class="ex"><div class="hd"><b>4 · 10:00 NY AM pullback short</b><span class="res up">+78 pts · TP hit 10:35</span></div>
+<ul><li>Retest of the 09:45 break into the 10:00 print, VWAP overhead, score 5/9</li><li>10:15 and 10:25 fired 6/9 as adds — not taken under pyramiding 0; the leg ran to the 10:45 BOS at 29,232 and 29,205</li></ul></div>
+<div class="ex"><div class="hd"><b>✗ · 11:00–15:00 lunch range</b><span class="res">flat — correct</span></div>
+<ul><li>60-point box 29,240–29,300. Zero labels. The footprint STK+7 at 29,240 held the 12:00 and 13:35 lows — retest scalps only, and outside the footprint window</li></ul></div>
+<div class="ex"><div class="hd"><b>✗ · 15:20 SSL sweep 29,200 → 15:30 CHoCH+</b><span class="res">skipped — NY PM off, and right to</span></div>
+<ul><li>Textbook pattern, wrong arithmetic: stop under 29,197 = 93 pts of risk for a move that topped at 29,300</li><li>Step 7 of the checklist: no clean draw within a reasonable distance = no trade</li></ul></div>
+<p><b>Net: 4 for 4, ≈ +262 pts per contract; with $150-risk sizing about +$730.</b> A chart read, not a backtest — fills and the 08:55 stop are estimated from 5-minute bars.</p>
+
+<!-- ============================================================ REFERENCE -->
+<div class="part">Part 6 · Reference</div>
+<h2 id="settings">Settings that matter</h2>
+<div class="tw"><table>
+<tr><th>Script · group</th><th>Setting</th><th>Default</th><th>Change it when</th></tr>
+<tr><td>Engine · Gamma</td><td>Manual levels in chain units</td><td>on</td><td>You typed MNQ prices instead of the tool's QQQ numbers</td></tr>
+<tr><td>Engine · Gamma</td><td>Magnet zone (ticks)</td><td>12</td><td>Higher timeframes — raise it or PIN never triggers</td></tr>
+<tr><td>Engine · Chain</td><td>Strikes each side / step</td><td>6 / 1</td><td>Wider band → step 2 or 5, not more strikes</td></tr>
+<tr><td>Engine · Chain</td><td>Expiry</td><td>blank (auto)</td><td>Holidays; or to pin a monthly</td></tr>
+<tr><td>Engine · Signal</td><td>Require Primary KZ / Volume / Displacement</td><td>on</td><td>Studying only — never off live</td></tr>
+<tr><td>Engine · Delta</td><td>Intrabar resolution</td><td>1S</td><td>Chart lags → 5S or 15S</td></tr>
+<tr><td>Engine · Styling</td><td>Hide levels far from price · Max distance %</td><td>on · 1.5</td><td>Candles compressed into a ribbon → this is the fix</td></tr>
+<tr><td>Footprint · Footprint</td><td>Ticks per row / Imbalance %</td><td>4 / 300</td><td>1m chart → 2 ticks; leave 300 alone</td></tr>
+<tr><td>Footprint · Zones</td><td>Zone bar must close in its direction</td><td>on</td><td>Off to also see absorption stacks (as information, not zones)</td></tr>
+<tr><td>Footprint · Setup B</td><td>Require finished auction</td><td>off</td><td>Too many B trades → on</td></tr>
+<tr><td>Strategy · Signal</td><td>Min score</td><td>5</td><td>The one number to test: 4 / 5 / 6</td></tr>
+<tr><td>Strategy · Order flow</td><td>Footprint / stacked imbalance</td><td>on / Score</td><td>Non-Premium → off; strict → Require</td></tr>
+<tr><td>Strategy · Risk</td><td>Risk per trade · Max contracts</td><td>$150 · 10</td><td>Size to your account; MNQ = $2 / pt</td></tr>
+<tr><td>Both strategies</td><td>Flatten window</td><td>15:55–16:00</td><td>Never off — overnight margin</td></tr>
+</table></div>
+
+<h2 id="alerts">Alerts</h2>
+<div class="tw"><table>
+<tr><th>Script</th><th>Alert</th><th>Use</th></tr>
+<tr><td>Engine</td><td>Long / Short Setup</td><td>The label, on your phone</td></tr>
+<tr><td>Engine</td><td>BSL / SSL Swept · PDH / PDL Sweep</td><td>Step 2 of the checklist happened — go look</td></tr>
+<tr><td>Engine</td><td>Bull / Bear FVG · Displacement · Strong Buy / Sell Delta</td><td>Component alerts for building your own confluence</td></tr>
+<tr><td>Engine</td><td>Gamma flip ↑ / ↓ · Gamma wall ↑ / ↓ reached</td><td>Regime change; price entered a wall's magnet zone</td></tr>
+<tr><td>Footprint</td><td>Stacked BUY / SELL imbalance · Long / Short setup · Unfinished auction high / low</td><td>Zone formed; setup fired; revisit likely</td></tr>
+<tr><td>Strategy</td><td>Long / Short entry</td><td>Order will fill next open</td></tr>
+</table></div>
+
+<h2 id="glossary">Glossary</h2>
+<dl>
+<dt>BOS / CHoCH</dt><dd>Close beyond a swing with / against the bias. Continuation / change of character.</dd>
+<dt>BSL / SSL · EQH / EQL</dt><dd>Buy- and sell-side liquidity (stops resting above highs / below lows); equal highs/lows are the merged, thicker version.</dd>
+<dt>Sweep</dt><dd>A wick through a pool with a close back inside. Marked ×.</dd>
+<dt>Draw on liquidity</dt><dd>Which pool is nearer and therefore the market's favoured target.</dd>
+<dt>FVG · OB</dt><dd>Fair value gap (three-candle imbalance, a magnet) · order block (last opposing candle before displacement, an entry).</dd>
+<dt>Displacement</dt><dd>Body &gt; 1.2 × ATR — conviction, not drift.</dd>
+<dt>Delta</dt><dd>Buy volume − sell volume in a bar. Estimated from sub-bars, or measured by the footprint.</dd>
+<dt>Gamma flip / HVL</dt><dd>Spot where net dealer gamma exposure changes sign; the regime line.</dd>
+<dt>Call / put wall</dt><dd>Strikes with the largest call / put open interest.</dd>
+<dt>GEX</dt><dd>Gamma exposure: OI × gamma × spot² × 1 % × 100, calls +, puts −.</dd>
+<dt>Positive / negative γ</dt><dd>Dealers long / short gamma → hedging dampens / amplifies moves.</dd>
+<dt>Pin · magnet zone</dt><dd>Price within N ticks of a wall.</dd>
+<dt>Footprint · imbalance · stack</dt><dd>Bid×ask volume per price row · a row whose aggressor side beats the diagonal neighbour 3:1 · N consecutive imbalances.</dd>
+<dt>POC · VAH / VAL</dt><dd>Highest-volume row of the bar · edges of the 70 % value area.</dd>
+<dt>Unfinished auction</dt><dd>Both sides printed at the bar's extreme — the market didn't finish there; expect a revisit.</dd>
+<dt>Absorption</dt><dd>Aggressive volume that fails to move price — the aggressors are trapped.</dd>
+<dt>0DTE</dt><dd>Options expiring today; the chain the engine scans by default.</dd>
+</dl>
+
+<h2 id="faq">Troubleshooting</h2>
+<details><summary>CHAIN says NO DATA</summary><p>The scan is pointed at contracts that don't exist: wrong root, a weekend/holiday date, or (before the fix) an expired 0DTE. Check the expiry the CHAIN row shows; type one if it's a holiday. On a QQQ / SPY chart with <em>Scale via</em> on, the ratio should read ×1.000.</p></details>
+<details><summary>CHAIN says STALE — reload script</summary><p>It's after 16:00 and the expiry rolled, but the scan geometry was locked at load. Re-apply the engine's settings (open settings, OK) or reload the chart.</p></details>
+<details><summary>Gate reads “no room” both ways</summary><p>The walls it's measuring are the chain's 1-point volume walls, which sit a few points from price. Paste the OI walls from the gex tool — the room test then uses those. Or turn off <em>Require R:R room</em> when you only want the pin veto.</p></details>
+<details><summary>γ Flip shows a price thousands of points away</summary><p>You typed QQQ numbers with <em>Manual levels are in chain units</em> off, or you're still on v4.2. Turn it on (v4.3) and the 708.84 becomes ~29,336.</p></details>
+<details><summary>“Too many requests” runtime error</summary><p>Over the 40-call budget: reduce <em>Strikes each side</em> (7 max with the proxy on), or turn off the intrabar delta (3 calls) if you're using the footprint's delta anyway.</p></details>
+<details><summary>Footprint scripts won't compile / panel says NO FOOTPRINT DATA</summary><p><code>request.footprint()</code> is Premium/Ultimate only and the symbol must have tick data. On another plan set the strategy's <em>Footprint</em> off; the footprint strategy itself needs the plan.</p></details>
+<details><summary>Candles compressed into a ribbon</summary><p>A far level is forcing the autoscale. <em>Hide levels far from price</em> on, <em>Max distance</em> 1.5 %. The DEBUG close plot tells you if the scale itself is the issue.</p></details>
+<details><summary>gex tool prints tomorrow's expiry mid-session</summary><p>Fixed in <code>ea7fc6a</code>: CBOE stamps UTC and it was read as ET. Update the repo. The header now shows real ET.</p></details>
+<details><summary>Backtest shows only a handful of trades</summary><p>Footprint history is short. Run with <em>Footprint</em> off for the long sample and on for the recent one, and compare — don't tune on the short one.</p></details>
+
+<div class="foot">Claude Trading System · internal reference · built for live-session lookup · not financial advice — a checklist for repeatable patterns, sized by your own risk rules.</div>
+</main>
+</div>
