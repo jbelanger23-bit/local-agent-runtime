@@ -1,0 +1,417 @@
+//@version=6
+// ============================================================================
+//  FOOTPRINT IMBALANCE STRATEGY v1.0  (MNQ / NQ / ES intraday, 1–5 min)
+//
+//  Order-flow strategy built on TradingView's native footprint API
+//  (request.footprint — Premium / Ultimate plans, one call per script).
+//  Every bar it reads the bid×ask footprint rows and:
+//
+//    1. FINDS IMBALANCES — rows where aggressive buying beats the passive
+//       selling one row below by ≥ imbalance % (diagonal buy imbalance), or
+//       the mirror for sells. They are listed in the panel and dotted on the
+//       chart so you see exactly where the aggression printed.
+//    2. STACKS them — N+ consecutive same-side imbalances = a stacked
+//       imbalance zone, drawn as a box. Stacked buy imbalances are
+//       institutional initiative buying and act as support on the retest;
+//       stacked sells act as resistance. Zones die when price closes through
+//       them.
+//    3. TRADES two setups
+//       A  ZONE RETEST (continuation): price pulls back into a live stacked
+//          zone, the bar's delta agrees with the zone side and it closes back
+//          outside the zone → enter with the zone. Stop beyond the zone.
+//       B  ABSORPTION (reversal): a new N-bar high on strongly positive delta
+//          that nevertheless closes in the bottom third of the bar = buyers
+//          were absorbed and are now trapped. Optional: the top row must show
+//          a finished auction (one side printed 0). Short with the stop over
+//          the high. Mirror for longs at lows.
+//
+//  Realism: signals are read from the confirmed bar and filled at the next
+//  bar's open (no calc_on_every_tick, no process_orders_on_close); commission
+//  and slippage are set for MNQ; size is derived from $ risk per trade.
+// ============================================================================
+strategy("Footprint Imbalance Strategy v1.0", shorttitle = "FP Imbalance", overlay = true,
+     pyramiding = 0, initial_capital = 25000,
+     default_qty_type = strategy.fixed, default_qty_value = 1,
+     commission_type = strategy.commission.cash_per_contract, commission_value = 0.62,
+     slippage = 1, calc_on_every_tick = false, process_orders_on_close = false,
+     max_boxes_count = 500, max_labels_count = 500, max_lines_count = 500)
+
+// ============================================================================
+//  INPUTS
+// ============================================================================
+string G_FP   = "Footprint"
+string G_STK  = "Stacked imbalance zones"
+string G_A    = "Setup A — zone retest"
+string G_B    = "Setup B — absorption reversal"
+string G_RISK = "Risk"
+string G_FLT  = "Filters"
+string G_UI   = "Display"
+
+int    ticksPerRow = input.int(4,   "Ticks per row",          group = G_FP, minval = 1, tooltip = "Row height in ticks. MNQ tick = 0.25 pt, so 4 = 1-point rows on a 1–5m chart. Too fine and every row is noise; too coarse and imbalances wash out.")
+float  imbPct      = input.float(300, "Imbalance %",          group = G_FP, minval = 100, step = 50, tooltip = "A row has a buy imbalance when its buy volume exceeds the sell volume of the row BELOW by this %. 300 = 3:1 — the industry default. Sell imbalances compare against the row ABOVE.")
+float  vaPct       = input.float(70,  "Value area %",         group = G_FP, minval = 50, maxval = 95)
+float  minRowVol   = input.float(0,   "Min row volume",       group = G_FP, minval = 0, tooltip = "Ignore imbalanced rows whose total volume is below this — a 3-vs-0 print is technically an imbalance and means nothing. 0 = use every row the API flags.")
+
+int    stackN      = input.int(3,    "Rows to form a zone",   group = G_STK, minval = 2, maxval = 10, tooltip = "Consecutive same-side imbalanced rows needed for a stacked zone. 3 is standard.")
+int    zoneMaxAge  = input.int(120,  "Zone max age (bars)",   group = G_STK, minval = 10)
+int    zoneMax     = input.int(12,   "Max live zones",        group = G_STK, minval = 2, maxval = 40)
+bool   zoneNeedDir = input.bool(true,"Zone bar must close in its direction", group = G_STK, tooltip = "Stacked buy imbalances inside a bar that still closed red are absorption, not initiative. ON keeps only zones whose bar closed the same way.")
+
+bool   useA        = input.bool(true, "Trade zone retests",   group = G_A)
+int    aTolTicks   = input.int(8,    "Overshoot tolerance (ticks)", group = G_A, minval = 0, tooltip = "How far price may poke through the far side of the zone and still count as a retest rather than a failure.")
+bool   aNeedDelta  = input.bool(true, "Retest bar delta must agree", group = G_A, tooltip = "Long retest needs bar delta ≥ 0 (buyers defended). Filters out zones that are simply being run over.")
+int    aMinZoneAge = input.int(1,    "Min bars since zone formed", group = G_A, minval = 1)
+
+bool   useB        = input.bool(true, "Trade absorption reversals", group = G_B)
+int    bLookback   = input.int(20,   "Extreme lookback (bars)", group = G_B, minval = 5)
+float  bDeltaFrac  = input.float(0.25,"Min |delta| / volume", group = G_B, minval = 0.05, maxval = 0.9, step = 0.05, tooltip = "How lopsided the bar's delta must be. 0.25 = the aggressive side had at least 62.5% of the bar's volume — and still couldn't hold the extreme.")
+float  bCloseFrac  = input.float(0.33,"Close within x of bar range from the far end", group = G_B, minval = 0.1, maxval = 0.5, step = 0.05)
+bool   bNeedFinish = input.bool(false,"Require finished auction at the extreme", group = G_B, tooltip = "The extreme row must have zero volume on one side (the auction finished there). Stricter; fewer, cleaner trades.")
+
+float  riskUSD     = input.float(150, "Risk per trade ($)",   group = G_RISK, minval = 10, step = 10)
+int    maxQty      = input.int(10,    "Max contracts",        group = G_RISK, minval = 1)
+float  rMult       = input.float(2.0, "Target (R)",           group = G_RISK, minval = 0.5, step = 0.25)
+int    stopBufTk   = input.int(4,     "Stop buffer (ticks)",  group = G_RISK, minval = 0)
+bool   flatEOD     = input.bool(true, "Flat before the close", group = G_RISK)
+string flatSess    = input.session("1555-1600", "  • flatten window", group = G_RISK)
+int    maxPerDay   = input.int(4,     "Max trades per day",   group = G_RISK, minval = 1)
+
+bool   useKZ       = input.bool(true, "Only trade in session window", group = G_FLT)
+string kzSess      = input.session("0830-1130", "  • window (NY time)", group = G_FLT)
+bool   useVWAP     = input.bool(true, "Setup A with VWAP side only", group = G_FLT, tooltip = "Long retests only above session VWAP, shorts only below. Setup B (reversal) ignores this by design.")
+string tz          = "America/New_York"
+
+bool   showImb     = input.bool(true, "Dot imbalanced rows", group = G_UI)
+bool   showZones   = input.bool(true, "Draw stacked zones",  group = G_UI)
+bool   showPanel   = input.bool(true, "Show imbalance panel", group = G_UI)
+int    panelRows   = input.int(8,     "  • rows listed",     group = G_UI, minval = 3, maxval = 20)
+color  buyCol      = input.color(#089981, "Buy",  group = G_UI, inline = "c")
+color  sellCol     = input.color(#f23645, "Sell", group = G_UI, inline = "c")
+
+// ============================================================================
+//  FOOTPRINT READ — one request, everything else derives from it
+// ============================================================================
+footprint fp = request.footprint(ticksPerRow, vaPct, imbPct)
+bool fpOK = not na(fp)
+
+float fpBuy   = fpOK ? footprint.buy_volume(fp)   : na
+float fpSell  = fpOK ? footprint.sell_volume(fp)  : na
+float fpTot   = fpOK ? footprint.total_volume(fp) : na
+float fpDelta = fpOK ? footprint.delta(fp)        : na
+float dFrac   = fpOK and fpTot > 0 ? fpDelta / fpTot : na
+
+float pocPx = na
+float vahPx = na
+float valPx = na
+if fpOK
+    volume_row pr = footprint.poc(fp)
+    volume_row vh = footprint.vah(fp)
+    volume_row vl = footprint.val(fp)
+    pocPx := na(pr) ? na : (volume_row.up_price(pr) + volume_row.down_price(pr)) / 2
+    vahPx := na(vh) ? na : volume_row.up_price(vh)
+    valPx := na(vl) ? na : volume_row.down_price(vl)
+
+// Per-bar scan: collect the imbalanced rows and the longest same-side stacks.
+array<float> imbPx   = array.new<float>()    // row mid price
+array<float> imbBuyV = array.new<float>()
+array<float> imbSelV = array.new<float>()
+array<bool>  imbIsB  = array.new<bool>()
+
+int   nBuyImb  = 0
+int   nSellImb = 0
+// best stack this bar (lowest/highest price of the run, and its length)
+float stkBuyBot  = na
+float stkBuyTop  = na
+int   stkBuyLen  = 0
+float stkSellBot = na
+float stkSellTop = na
+int   stkSellLen = 0
+bool  unfinishedHigh = false      // both sides printed at the top row
+bool  unfinishedLow  = false
+bool  finishedHigh   = false      // one side printed zero at the top row
+bool  finishedLow    = false
+int   nRows = 0
+
+if fpOK
+    array<volume_row> rows = footprint.rows(fp)
+    nRows := array.size(rows)
+    int   runB = 0
+    int   runS = 0
+    float runBBot = na
+    float runSBot = na
+    if nRows > 0
+        for i = 0 to nRows - 1
+            volume_row r = array.get(rows, i)
+            float bv  = volume_row.buy_volume(r)
+            float sv  = volume_row.sell_volume(r)
+            float up  = volume_row.up_price(r)
+            float dn  = volume_row.down_price(r)
+            bool  bi  = volume_row.has_buy_imbalance(r)  and bv + sv >= minRowVol
+            bool  si  = volume_row.has_sell_imbalance(r) and bv + sv >= minRowVol
+            if bi or si
+                array.push(imbPx,   (up + dn) / 2)
+                array.push(imbBuyV, bv)
+                array.push(imbSelV, sv)
+                array.push(imbIsB,  bi)
+            if bi
+                nBuyImb += 1
+                runB += 1
+                if runB == 1
+                    runBBot := dn
+                if runB >= stackN and runB > stkBuyLen
+                    stkBuyLen := runB
+                    stkBuyBot := runBBot
+                    stkBuyTop := up
+            else
+                runB := 0
+            if si
+                nSellImb += 1
+                runS += 1
+                if runS == 1
+                    runSBot := dn
+                if runS >= stackN and runS > stkSellLen
+                    stkSellLen := runS
+                    stkSellBot := runSBot
+                    stkSellTop := up
+            else
+                runS := 0
+            if i == nRows - 1
+                unfinishedHigh := bv > 0 and sv > 0
+                finishedHigh   := bv == 0 or sv == 0
+            if i == 0
+                unfinishedLow := bv > 0 and sv > 0
+                finishedLow   := bv == 0 or sv == 0
+
+// ============================================================================
+//  STACKED ZONES — persisted until traded through or aged out
+// ============================================================================
+var array<float> zTop  = array.new<float>()
+var array<float> zBot  = array.new<float>()
+var array<bool>  zBull = array.new<bool>()
+var array<int>   zBar  = array.new<int>()
+var array<box>   zBox  = array.new<box>()
+
+f_zoneDrop(int i) =>
+    box b = array.get(zBox, i)
+    if not na(b)
+        box.delete(b)
+    array.remove(zTop,  i)
+    array.remove(zBot,  i)
+    array.remove(zBull, i)
+    array.remove(zBar,  i)
+    array.remove(zBox,  i)
+
+f_zoneAdd(float top, float bot, bool bull) =>
+    color c = bull ? buyCol : sellCol
+    box b = na
+    if showZones
+        b := box.new(bar_index, top, bar_index + 1, bot, xloc = xloc.bar_index, bgcolor = color.new(c, 82), border_color = color.new(c, 30), extend = extend.right, text = (bull ? "STK+" : "STK-") + str.tostring(bull ? stkBuyLen : stkSellLen), text_size = size.tiny, text_color = c, text_halign = text.align_left)
+    array.push(zTop,  top)
+    array.push(zBot,  bot)
+    array.push(zBull, bull)
+    array.push(zBar,  bar_index)
+    array.push(zBox,  b)
+
+// 1. retire zones: traded through, aged, or over the cap
+int zn = array.size(zTop)
+if zn > 0
+    for i = zn - 1 to 0
+        bool  bull = array.get(zBull, i)
+        float top  = array.get(zTop, i)
+        float bot  = array.get(zBot, i)
+        bool  through = bull ? close < bot : close > top
+        bool  aged    = bar_index - array.get(zBar, i) > zoneMaxAge
+        if through or aged
+            f_zoneDrop(i)
+        else
+            box b = array.get(zBox, i)
+            if not na(b)
+                box.set_right(b, bar_index + 1)
+while array.size(zTop) > zoneMax
+    f_zoneDrop(0)
+
+// 2. add this bar's stacks (confirmed bars only — the footprint of a live bar
+//    is still being built and would create phantom zones)
+bool newBullZone = false
+bool newBearZone = false
+if barstate.isconfirmed and fpOK
+    if stkBuyLen >= stackN and (not zoneNeedDir or close >= open)
+        f_zoneAdd(stkBuyTop, stkBuyBot, true)
+        newBullZone := true
+    if stkSellLen >= stackN and (not zoneNeedDir or close <= open)
+        f_zoneAdd(stkSellTop, stkSellBot, false)
+        newBearZone := true
+
+// ============================================================================
+//  CONTEXT
+// ============================================================================
+float atr   = ta.atr(14)
+float vwap  = ta.vwap(hlc3)
+bool  inKZ  = not useKZ or not na(time(timeframe.period, kzSess, tz))
+bool  inFlat= flatEOD and not na(time(timeframe.period, flatSess, tz))
+float tol   = aTolTicks * syminfo.mintick
+float buf   = stopBufTk * syminfo.mintick
+
+var int tradesToday = 0
+if timeframe.change("D")
+    tradesToday := 0
+bool dayOK = tradesToday < maxPerDay
+
+// ============================================================================
+//  SETUP A — stacked zone retest
+//  Scan live zones formed on earlier bars. Long: bar's low reached the zone
+//  (not more than `tol` below its bottom), it closed back above the zone top,
+//  delta did not go against it. Stop below zone bottom − buffer.
+// ============================================================================
+bool  aLong  = false
+bool  aShort = false
+float aLongSL  = na
+float aShortSL = na
+zn := array.size(zTop)
+if useA and fpOK and zn > 0
+    for i = 0 to zn - 1
+        bool  bull = array.get(zBull, i)
+        float top  = array.get(zTop, i)
+        float bot  = array.get(zBot, i)
+        int   age  = bar_index - array.get(zBar, i)
+        if age < aMinZoneAge
+            continue
+        if bull and not aLong
+            bool touched = low <= top and low >= bot - tol
+            bool held    = close > top and close > open
+            bool dOK     = not aNeedDelta or (not na(fpDelta) and fpDelta >= 0)
+            bool vOK     = not useVWAP or close > vwap
+            if touched and held and dOK and vOK
+                aLong   := true
+                aLongSL := bot - buf
+        if not bull and not aShort
+            bool touched = high >= bot and high <= top + tol
+            bool held    = close < bot and close < open
+            bool dOK     = not aNeedDelta or (not na(fpDelta) and fpDelta <= 0)
+            bool vOK     = not useVWAP or close < vwap
+            if touched and held and dOK and vOK
+                aShort   := true
+                aShortSL := top + buf
+
+// ============================================================================
+//  SETUP B — absorption / trapped traders at an extreme
+//  New N-bar high, delta strongly positive, close in the bottom third: the
+//  buying was absorbed. Short, stop above the high. Mirror for longs.
+// ============================================================================
+bool  bShort = false
+bool  bLong  = false
+float rng = high - low
+bool  newHi = high >= ta.highest(high, bLookback)
+bool  newLo = low  <= ta.lowest(low,  bLookback)
+if useB and fpOK and rng > 0 and not na(dFrac)
+    bool closeLow  = close <= low  + rng * bCloseFrac
+    bool closeHigh = close >= high - rng * bCloseFrac
+    bool finTop = not bNeedFinish or finishedHigh
+    bool finBot = not bNeedFinish or finishedLow
+    bShort := newHi and dFrac >=  bDeltaFrac and closeLow  and finTop
+    bLong  := newLo and dFrac <= -bDeltaFrac and closeHigh and finBot
+float bShortSL = high + buf
+float bLongSL  = low  - buf
+
+// ============================================================================
+//  ORDERS — signal on the confirmed bar, fill at next open
+// ============================================================================
+bool canTrade = barstate.isconfirmed and inKZ and not inFlat and dayOK and strategy.position_size == 0
+
+bool  goLong  = canTrade and (aLong or bLong)
+bool  goShort = canTrade and (aShort or bShort)
+// Setup A takes precedence when both fire (it has the tighter, structural stop)
+float slL = aLong  ? aLongSL  : bLongSL
+float slS = aShort ? aShortSL : bShortSL
+string tagL = aLong  ? "A-retest"     : "B-absorb"
+string tagS = aShort ? "A-retest"     : "B-absorb"
+
+f_qty(float dist) =>
+    float perCt = dist * syminfo.pointvalue
+    perCt > 0 ? math.min(maxQty, math.max(1, math.floor(riskUSD / perCt))) : 1
+
+if goLong and close - slL > 0
+    float dist = close - slL
+    strategy.entry("L", strategy.long, qty = f_qty(dist), comment = tagL)
+    strategy.exit("L-x", "L", stop = slL, limit = close + dist * rMult)
+    tradesToday += 1
+if goShort and slS - close > 0
+    float dist = slS - close
+    strategy.entry("S", strategy.short, qty = f_qty(dist), comment = tagS)
+    strategy.exit("S-x", "S", stop = slS, limit = close - dist * rMult)
+    tradesToday += 1
+
+if inFlat and strategy.position_size != 0
+    strategy.close_all(comment = "EOD")
+
+// ============================================================================
+//  DRAW
+// ============================================================================
+if showImb and fpOK and barstate.isconfirmed
+    int m = array.size(imbPx)
+    if m > 0
+        for i = 0 to m - 1
+            bool  isB = array.get(imbIsB, i)
+            label.new(bar_index, array.get(imbPx, i), "•", xloc = xloc.bar_index, yloc = yloc.price, style = label.style_none, textcolor = isB ? buyCol : sellCol, size = size.small, tooltip = (isB ? "BUY imbalance  " : "SELL imbalance  ") + str.tostring(array.get(imbPx, i), format.mintick) + "\nbuy " + str.tostring(array.get(imbBuyV, i), "#") + "  sell " + str.tostring(array.get(imbSelV, i), "#"))
+
+plotshape(goLong  and barstate.isconfirmed, "Long",  shape.triangleup,   location.belowbar, buyCol,  size = size.small, text = "L")
+plotshape(goShort and barstate.isconfirmed, "Short", shape.triangledown, location.abovebar, sellCol, size = size.small, text = "S")
+plot(pocPx, "Bar POC", color.new(color.yellow, 30), 1, plot.style_circles)
+plot(vwap,  "VWAP",    color.new(#2962ff, 40), 1)
+
+// ============================================================================
+//  PANEL — the imbalances found on the last bar, the live zones, the state
+// ============================================================================
+var table pnl = na
+f_cell(int r, string k, string v, color c) =>
+    table.cell(pnl, 0, r, k, text_color = color.gray, text_size = size.small, text_halign = text.align_left)
+    table.cell(pnl, 1, r, v, text_color = c,          text_size = size.small, text_halign = text.align_right)
+
+if showPanel and barstate.islast
+    int hdr = 9
+    if na(pnl)
+        pnl := table.new(position.top_right, 2, hdr + panelRows + 1, bgcolor = color.new(#000000, 15), border_width = 1, border_color = color.new(chart.fg_color, 80), frame_width = 2, frame_color = color.new(#2962ff, 50))
+    table.clear(pnl, 0, 0, 1, hdr + panelRows)
+    string fpTxt = not fpOK ? "NO FOOTPRINT DATA" : str.tostring(nRows) + " rows × " + str.tostring(ticksPerRow) + "t"
+    table.cell(pnl, 0, 0, "FOOTPRINT", text_color = #2962ff, text_size = size.small, bgcolor = color.new(#2962ff, 86))
+    table.cell(pnl, 1, 0, fpTxt, text_color = fpOK ? #2962ff : #ff9800, text_size = size.small, bgcolor = color.new(#2962ff, 86))
+    f_cell(1, "Delta",        not fpOK ? "—" : (fpDelta > 0 ? "+" : "") + str.tostring(fpDelta, "#") + "  (" + str.tostring(dFrac * 100, "#") + "%)", na(fpDelta) ? color.gray : fpDelta > 0 ? buyCol : sellCol)
+    f_cell(2, "POC / VAH / VAL", not fpOK ? "—" : str.tostring(pocPx, format.mintick) + "  " + str.tostring(vahPx, format.mintick) + " / " + str.tostring(valPx, format.mintick), color.white)
+    f_cell(3, "Imbalances",   str.tostring(nBuyImb) + " buy  /  " + str.tostring(nSellImb) + " sell", nBuyImb > nSellImb ? buyCol : nSellImb > nBuyImb ? sellCol : color.gray)
+    f_cell(4, "Stack this bar", stkBuyLen >= stackN ? "BUY ×" + str.tostring(stkBuyLen) + "  " + str.tostring(stkBuyBot, format.mintick) + "–" + str.tostring(stkBuyTop, format.mintick) : stkSellLen >= stackN ? "SELL ×" + str.tostring(stkSellLen) + "  " + str.tostring(stkSellBot, format.mintick) + "–" + str.tostring(stkSellTop, format.mintick) : "none", stkBuyLen >= stackN ? buyCol : stkSellLen >= stackN ? sellCol : color.gray)
+    f_cell(5, "Auction high", not fpOK ? "—" : unfinishedHigh ? "UNFINISHED — revisit likely" : "finished", unfinishedHigh ? #ff9800 : color.gray)
+    f_cell(6, "Auction low",  not fpOK ? "—" : unfinishedLow  ? "UNFINISHED — revisit likely" : "finished", unfinishedLow  ? #ff9800 : color.gray)
+    int liveBull = 0
+    int liveBear = 0
+    if array.size(zTop) > 0
+        for i = 0 to array.size(zTop) - 1
+            if array.get(zBull, i)
+                liveBull += 1
+            else
+                liveBear += 1
+    f_cell(7, "Live zones",   str.tostring(liveBull) + " support  /  " + str.tostring(liveBear) + " resistance", color.white)
+    f_cell(8, "Session",      (inKZ ? "IN WINDOW" : "outside") + (inFlat ? " • FLAT" : "") + "  •  " + str.tostring(tradesToday) + "/" + str.tostring(maxPerDay) + " today", inKZ ? buyCol : color.gray)
+    // imbalanced rows, highest first
+    table.cell(pnl, 0, hdr, "IMBALANCED ROWS", text_color = #2962ff, text_size = size.small, bgcolor = color.new(#2962ff, 86))
+    table.cell(pnl, 1, hdr, "price   buy / sell", text_color = #2962ff, text_size = size.small, bgcolor = color.new(#2962ff, 86))
+    int m = array.size(imbPx)
+    int shown = 0
+    if m > 0
+        for i = m - 1 to 0
+            if shown >= panelRows
+                break
+            bool isB = array.get(imbIsB, i)
+            f_cell(hdr + 1 + shown, isB ? "▲ buy" : "▼ sell", str.tostring(array.get(imbPx, i), format.mintick) + "   " + str.tostring(array.get(imbBuyV, i), "#") + " / " + str.tostring(array.get(imbSelV, i), "#"), isB ? buyCol : sellCol)
+            shown += 1
+    if shown == 0
+        f_cell(hdr + 1, "—", fpOK ? "no imbalanced rows on this bar" : "footprint unavailable on this plan / symbol", color.gray)
+
+// ============================================================================
+//  ALERTS
+// ============================================================================
+alertcondition(newBullZone, "Stacked BUY imbalance",  "FP: stacked buy imbalance zone formed")
+alertcondition(newBearZone, "Stacked SELL imbalance", "FP: stacked sell imbalance zone formed")
+alertcondition(goLong,      "Long setup",  "FP: LONG setup (zone retest or absorption) — fills next open")
+alertcondition(goShort,     "Short setup", "FP: SHORT setup (zone retest or absorption) — fills next open")
+alertcondition(unfinishedHigh and barstate.isconfirmed, "Unfinished auction high", "FP: unfinished auction at the high — revisit likely")
+alertcondition(unfinishedLow  and barstate.isconfirmed, "Unfinished auction low",  "FP: unfinished auction at the low — revisit likely")
